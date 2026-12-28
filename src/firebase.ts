@@ -1,6 +1,6 @@
 import { initializeApp } from 'firebase/app';
 import { connectAuthEmulator, getAuth } from 'firebase/auth';
-import { connectFirestoreEmulator, initializeFirestore } from 'firebase/firestore';
+import { connectFirestoreEmulator, initializeFirestore, setLogLevel } from 'firebase/firestore';
 
 const app = initializeApp({
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY || 'demo-key',
@@ -10,6 +10,9 @@ const app = initializeApp({
   messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
   appId: import.meta.env.VITE_FIREBASE_APP_ID,
 });
+
+// Troubleshooting switch: open the site with ?fsdebug=1 on the end to print detailed database messages in the console.
+if (new URLSearchParams(window.location.search).has('fsdebug')) setLogLevel('debug');
 
 export const auth = getAuth(app);
 // Long polling instead of the default live stream: some networks and browsers cut the stream off,
