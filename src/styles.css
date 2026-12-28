@@ -741,6 +741,14 @@ input[type='checkbox'] {
 .notice.info svg {
   color: var(--info);
 }
+.notice.warn {
+  background: var(--warning-soft);
+  border-color: var(--warning-line);
+  color: var(--ink);
+}
+.notice.warn svg {
+  color: var(--warning);
+}
 .notice.danger {
   background: var(--danger-soft);
   border-color: var(--danger-line);

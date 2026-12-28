@@ -20,16 +20,36 @@ export default function Staff() {
 
   async function toggleActive(s: StaffUser) {
     if (!profile) return;
-    await updateDoc(doc(db, 'users', s.uid), { active: !s.active });
+    await updateDoc(doc(db, 'users', s.uid), { active: !s.active, pending: false });
     await logActivity(profile, s.active ? 'Deactivated staff account' : 'Activated staff account', s.name);
   }
+
+  async function approve(s: StaffUser) {
+    if (!profile) return;
+    await updateDoc(doc(db, 'users', s.uid), { active: true, pending: false });
+    await logActivity(profile, 'Approved new staff account', `${s.name} (${s.email})`);
+  }
+
+  const waiting = staff.filter((s) => s.pending && !s.active);
 
   return (
     <>
       <PageHeader
         title="Staff & access"
-        subtitle="New accounts start as House Staff. Promote them here. You cannot change your own role."
+        subtitle="New accounts wait here until you approve them, then start as House Staff. You cannot change your own role."
       />
+
+      {waiting.length > 0 && (
+        <div className="notice warn" role="status">
+          <Info size={16} aria-hidden />
+          <span>
+            <strong>
+              {waiting.length} {waiting.length === 1 ? 'account is' : 'accounts are'} waiting for approval.
+            </strong>{' '}
+            Approve only people you know. Until then they cannot see any resident information.
+          </span>
+        </div>
+      )}
 
       <div className="notice info">
         <Info size={16} aria-hidden />
@@ -75,9 +95,15 @@ export default function Staff() {
                       </select>
                     </td>
                     <td>
-                      <button className="btn small" disabled={me} onClick={() => toggleActive(s)}>
-                        {s.active ? 'Active · turn off' : 'Off · turn on'}
-                      </button>
+                      {s.pending && !s.active ? (
+                        <button className="btn small primary" onClick={() => approve(s)}>
+                          Approve
+                        </button>
+                      ) : (
+                        <button className="btn small" disabled={me} onClick={() => toggleActive(s)}>
+                          {s.active ? 'Active · turn off' : 'Off · turn on'}
+                        </button>
+                      )}
                     </td>
                   </tr>
                 );

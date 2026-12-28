@@ -25,10 +25,10 @@ service cloud.firestore {
 
     match /users/{uid} {
       allow read: if isActive() || (signedIn() && request.auth.uid == uid);
-      // New accounts always start as the lowest role. Only an admin can promote.
+      // New accounts always start as the lowest role and switched off. Only an admin can approve or promote.
       allow create: if signedIn() && request.auth.uid == uid
         && request.resource.data.role == 'houseStaff'
-        && request.resource.data.active == true;
+        && request.resource.data.active == false;
       allow update: if isActive() && role() == 'admin';
     }
 

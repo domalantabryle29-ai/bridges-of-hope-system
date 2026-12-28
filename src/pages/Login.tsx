@@ -192,13 +192,15 @@ export default function Login() {
       if (!name) throw new Error('Please enter your full name.');
       const cred = await createUserWithEmailAndPassword(auth, regEmail.trim(), regPassword);
       await updateProfile(cred.user, { displayName: name });
-      // New accounts start with the lowest role. The administrator promotes them later.
+      // New accounts start with the lowest role and switched off. An administrator approves them in
+      // "Staff & access" before they can see any resident data.
       const profile: StaffUser = {
         uid: cred.user.uid,
         name,
         email: regEmail.trim(),
         role: 'houseStaff',
-        active: true,
+        active: false,
+        pending: true,
       };
       await setDoc(doc(db, 'users', cred.user.uid), profile);
     } catch (err) {

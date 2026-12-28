@@ -20,6 +20,8 @@ export interface StaffUser {
   email: string;
   role: Role;
   active: boolean;
+  /** True for a new sign-up that an administrator has not approved yet. */
+  pending?: boolean;
 }
 
 export interface Milestone {

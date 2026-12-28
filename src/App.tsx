@@ -40,11 +40,13 @@ export default function App() {
     return (
       <div className="login-wrap">
         <div className="card login-card">
-          <h2>Account not ready</h2>
+          <h2>{profile?.pending ? 'Waiting for approval' : 'Account not ready'}</h2>
           <p className="muted">
             {!profile
               ? 'Your staff profile was not found. Ask the administrator to check your account.'
-              : 'Your account is turned off. Please contact the administrator.'}
+              : profile.pending
+                ? 'Your account was created. An administrator needs to approve it before you can open the system. This page opens by itself once you are approved.'
+                : 'Your account is turned off. Please contact the administrator.'}
           </p>
           {!profile && (
             <p className="muted" style={{ fontSize: 12 }}>

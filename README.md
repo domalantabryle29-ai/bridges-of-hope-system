@@ -41,10 +41,10 @@ TypeScript + React (Vite) + Firebase (Authentication and Firestore). Hosted on H
 7. Run `npm run dev`, open the app, click **Create an account**, and register yourself.
 
 ### Make yourself the first administrator
-New accounts start as *House Staff*. Promote the first one by hand:
+New accounts start as *House Staff* and switched off, waiting for approval. Approve and promote the first one by hand:
 1. Firebase console > Firestore Database > `users` collection > your document.
-2. Change the field `role` from `houseStaff` to `admin`, then refresh the app.
-3. From then on, use **Staff & Access** inside the app to promote everyone else.
+2. Change `role` from `houseStaff` to `admin`, change `active` from `false` to `true`, then refresh the app.
+3. From then on, use **Staff & Access** inside the app to approve and promote everyone else.
 
 ### Try it with sample data
 Log in as admin, open **Residents**, and click **Load sample data**. It adds 6 fictional residents so the timeline, alerts and reports have something to show.
@@ -54,7 +54,7 @@ Log in as admin, open **Residents**, and click **Load sample data**. It adds 6 f
 2. Create a file named `.env` containing one line: `VITE_USE_EMULATOR=true`
 3. Terminal 1: `npm run emulators` (leave it running; saved data is kept in the `emulator-data` folder).
 4. Terminal 2: `npm run dev`, then open http://localhost:5173
-5. Register an account in the app, then open http://localhost:4000 (Emulator UI) > Firestore > `users` > your document and change `role` to `admin`.
+5. Register an account in the app, then open http://localhost:4000 (Emulator UI) > Firestore > `users` > your document and change `role` to `admin` and `active` to `true`.
 6. Back in the app, open Residents and click **Load sample data**.
 
 ### Test on a phone or iPad (same Wi-Fi, emulator only)
