@@ -16,6 +16,7 @@ import { buildAlerts } from '../lib/alerts';
 import { canManageStaff, canViewActivity, canViewReports } from '../lib/permissions';
 import { ROLE_LABELS, type Resident } from '../types';
 import { usingEmulator } from '../firebase';
+import { LOGO_URL } from '../lib/assets';
 
 interface NavItem {
   to: string;
@@ -70,7 +71,7 @@ export default function Layout() {
     <div className="shell">
       <aside className="sidebar">
         <div className="sidebar-brand">
-          <img src="/logo.png" alt="Bridges of Hope Bulacan" />
+          <img src={LOGO_URL} alt="Bridges of Hope Bulacan" />
         </div>
 
         <nav aria-label="Main">

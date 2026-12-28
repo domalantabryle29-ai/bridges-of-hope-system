@@ -9,6 +9,7 @@ import { doc, setDoc } from 'firebase/firestore';
 import { AlertCircle, ArrowLeft, ArrowRight, CheckCircle2, ChevronLeft, ChevronRight, Eye, EyeOff, ShieldCheck } from 'lucide-react';
 import { auth, db } from '../firebase';
 import type { StaffUser } from '../types';
+import { LOGO_URL } from '../lib/assets';
 
 type Mode = 'login' | 'register';
 
@@ -256,7 +257,7 @@ export default function Login() {
           aria-hidden={mode !== 'login'}
           aria-label="Staff sign in"
         >
-          <img src="/logo.png" alt="Bridges of Hope Bulacan" className="auth-logo-mobile" />
+          <img src={LOGO_URL} alt="Bridges of Hope Bulacan" className="auth-logo-mobile" />
           <div>
             <h1 className="auth-title">Staff sign in</h1>
             <p className="muted">Authorized staff only. All actions are logged.</p>
@@ -289,7 +290,7 @@ export default function Login() {
           aria-hidden={mode !== 'register'}
           aria-label="Create staff account"
         >
-          <img src="/logo.png" alt="Bridges of Hope Bulacan" className="auth-logo-mobile" />
+          <img src={LOGO_URL} alt="Bridges of Hope Bulacan" className="auth-logo-mobile" />
           <div>
             <h1 className="auth-title">Create staff account</h1>
             <p className="muted">New accounts start as House Staff. The administrator sets your final role.</p>
@@ -337,7 +338,7 @@ export default function Login() {
             <path d="M-10 222 Q60 140 130 170 T200 214 T270 170 T410 222" fill="none" stroke="#fde2b8" strokeOpacity="0.6" strokeWidth="2.5" />
           </svg>
           <div className="auth-logo-badge">
-            <img src="/logo.png" alt="Bridges of Hope Bulacan" />
+            <img src={LOGO_URL} alt="Bridges of Hope Bulacan" />
           </div>
           <div className="auth-copy" key={slide}>
             <h2>{MESSAGES[slide].title}</h2>
