@@ -1,6 +1,6 @@
 import { initializeApp } from 'firebase/app';
 import { connectAuthEmulator, getAuth } from 'firebase/auth';
-import { connectFirestoreEmulator, getFirestore } from 'firebase/firestore';
+import { connectFirestoreEmulator, initializeFirestore } from 'firebase/firestore';
 
 const app = initializeApp({
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY || 'demo-key',
@@ -12,7 +12,9 @@ const app = initializeApp({
 });
 
 export const auth = getAuth(app);
-export const db = getFirestore(app);
+// Long polling instead of the default live stream: some networks and browsers cut the stream off,
+// which made the live site report "no profile" even though the data was there.
+export const db = initializeFirestore(app, { experimentalForceLongPolling: true });
 
 export const usingEmulator = import.meta.env.VITE_USE_EMULATOR === 'true';
 
