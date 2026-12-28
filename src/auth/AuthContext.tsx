@@ -42,6 +42,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       unsubProfile = onSnapshot(
         doc(db, 'users', u.uid),
         (snap) => {
+          // An empty answer that came from the local cache (not the server) means the database could not be reached.
+          if (!snap.exists() && snap.metadata.fromCache) {
+            console.warn('Could not reach the database; got an empty cached answer instead.');
+            setProfileError('cannot-reach-database');
+          } else {
+            setProfileError(null);
+          }
           setProfile(snap.exists() ? ({ ...(snap.data() as StaffUser), uid: u.uid }) : null);
           setLoading(false);
         },

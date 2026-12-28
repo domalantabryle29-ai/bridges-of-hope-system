@@ -50,6 +50,8 @@ export default function App() {
             <p className="muted" style={{ fontSize: 12 }}>
               Details: {profileError ? `could not read the profile (${profileError})` : 'no profile document for this account'} · project{' '}
               {import.meta.env.VITE_FIREBASE_PROJECT_ID || 'not set'}
+              <br />
+              Signed in as {user?.email} (ID {user?.uid})
             </p>
           )}
           <button className="btn" onClick={logout}>
