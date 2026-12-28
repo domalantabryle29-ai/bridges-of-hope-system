@@ -2,13 +2,16 @@ import { initializeApp } from 'firebase/app';
 import { connectAuthEmulator, getAuth } from 'firebase/auth';
 import { connectFirestoreEmulator, initializeFirestore, setLogLevel } from 'firebase/firestore';
 
+// Values pasted into GitHub secrets can pick up a stray space or line break; clean every one of them.
+const env = (value: string | undefined) => (value ?? '').replace(/\s+/g, '');
+
 const app = initializeApp({
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || 'demo-key',
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || 'demo-bridges-of-hope',
-  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
-  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
-  appId: import.meta.env.VITE_FIREBASE_APP_ID,
+  apiKey: env(import.meta.env.VITE_FIREBASE_API_KEY) || 'demo-key',
+  authDomain: env(import.meta.env.VITE_FIREBASE_AUTH_DOMAIN) || undefined,
+  projectId: env(import.meta.env.VITE_FIREBASE_PROJECT_ID) || 'demo-bridges-of-hope',
+  storageBucket: env(import.meta.env.VITE_FIREBASE_STORAGE_BUCKET) || undefined,
+  messagingSenderId: env(import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID) || undefined,
+  appId: env(import.meta.env.VITE_FIREBASE_APP_ID) || undefined,
 });
 
 // Troubleshooting switch: open the site with ?fsdebug=1 on the end to print detailed database messages in the console.
