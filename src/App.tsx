@@ -1,0 +1,93 @@
+import type { ReactElement } from 'react';
+import { Navigate, Route, Routes } from 'react-router-dom';
+import { useAuth } from './auth/AuthContext';
+import Layout from './components/Layout';
+import { Spinner } from './components/ui';
+import Login from './pages/Login';
+import Dashboard from './pages/Dashboard';
+import Residents from './pages/Residents';
+import ResidentDetail from './pages/ResidentDetail';
+import Alerts from './pages/Alerts';
+import Visitors from './pages/Visitors';
+import Reports from './pages/Reports';
+import ActivityLog from './pages/ActivityLog';
+import Staff from './pages/Staff';
+import { canManageStaff, canViewActivity, canViewReports } from './lib/permissions';
+import type { Role } from './types';
+
+function Guard({ allow, children }: { allow?: (r: Role) => boolean; children: ReactElement }) {
+  const { profile } = useAuth();
+  if (!profile) return null;
+  if (allow && !allow(profile.role)) return <Navigate to="/" replace />;
+  return children;
+}
+
+export default function App() {
+  const { user, profile, loading, logout } = useAuth();
+
+  if (loading) return <Spinner />;
+
+  if (!user) {
+    return (
+      <Routes>
+        <Route path="*" element={<Login />} />
+      </Routes>
+    );
+  }
+
+  // Signed in, but no staff profile or the account is switched off
+  if (!profile || !profile.active) {
+    return (
+      <div className="login-wrap">
+        <div className="card login-card">
+          <h2>Account not ready</h2>
+          <p className="muted">
+            {!profile
+              ? 'Your staff profile was not found. Ask the administrator to check your account.'
+              : 'Your account is turned off. Please contact the administrator.'}
+          </p>
+          <button className="btn" onClick={logout}>
+            Log out
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <Routes>
+      <Route element={<Layout />}>
+        <Route index element={<Dashboard />} />
+        <Route path="residents" element={<Residents />} />
+        <Route path="residents/:id" element={<ResidentDetail />} />
+        <Route path="alerts" element={<Alerts />} />
+        <Route path="visitors" element={<Visitors />} />
+        <Route
+          path="reports"
+          element={
+            <Guard allow={canViewReports}>
+              <Reports />
+            </Guard>
+          }
+        />
+        <Route
+          path="activity"
+          element={
+            <Guard allow={canViewActivity}>
+              <ActivityLog />
+            </Guard>
+          }
+        />
+        <Route
+          path="staff"
+          element={
+            <Guard allow={canManageStaff}>
+              <Staff />
+            </Guard>
+          }
+        />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Route>
+    </Routes>
+  );
+}
