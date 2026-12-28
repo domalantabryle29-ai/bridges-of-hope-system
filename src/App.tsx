@@ -23,7 +23,7 @@ function Guard({ allow, children }: { allow?: (r: Role) => boolean; children: Re
 }
 
 export default function App() {
-  const { user, profile, loading, logout } = useAuth();
+  const { user, profile, profileError, loading, logout } = useAuth();
 
   if (loading) return <Spinner />;
 
@@ -46,6 +46,12 @@ export default function App() {
               ? 'Your staff profile was not found. Ask the administrator to check your account.'
               : 'Your account is turned off. Please contact the administrator.'}
           </p>
+          {!profile && (
+            <p className="muted" style={{ fontSize: 12 }}>
+              Details: {profileError ? `could not read the profile (${profileError})` : 'no profile document for this account'} · project{' '}
+              {import.meta.env.VITE_FIREBASE_PROJECT_ID || 'not set'}
+            </p>
+          )}
           <button className="btn" onClick={logout}>
             Log out
           </button>
