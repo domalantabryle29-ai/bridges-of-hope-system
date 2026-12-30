@@ -1,64 +1,110 @@
 import { useState, type FormEvent } from 'react';
-import { addDoc, collection, doc, updateDoc } from 'firebase/firestore';
+import { doc, writeBatch } from 'firebase/firestore';
 import { db } from '../firebase';
 import { useAuth } from '../auth/AuthContext';
 import { Field, Modal } from './ui';
+import BasicsFields, { type BasicsValue } from './BasicsFields';
 import { logActivity } from '../lib/activity';
-import { buildMilestones } from '../lib/timeline';
+import { concernsText } from '../lib/concerns';
+import { ageInfo, validateAge } from '../lib/ageCheck';
 import { today } from '../lib/dates';
-import { TRACK_LABELS, type Resident, type StaffUser, type Track } from '../types';
+import { placeFields, placeText } from '../lib/dorms';
+import { addMove } from '../lib/moves';
+import { residentTracks, type Resident, type StaffUser } from '../types';
 
+// Edit window for a resident's basic details. New admissions use the NewAdmission page.
 interface Props {
-  existing?: Resident;
+  existing: Resident;
   staff: StaffUser[];
   onClose: () => void;
-  onSaved?: (id: string) => void;
 }
 
-export default function ResidentForm({ existing, staff, onClose, onSaved }: Props) {
+export default function ResidentForm({ existing, staff, onClose }: Props) {
   const { profile } = useAuth();
-  const [form, setForm] = useState({
-    fullName: existing?.fullName ?? '',
-    birthDate: existing?.birthDate ?? '',
-    sex: existing?.sex ?? 'Male',
-    track: (existing?.track ?? 'substance') as Track,
-    addiction: existing?.addiction ?? '',
-    admissionDate: existing?.admissionDate ?? today(),
-    room: existing?.room ?? '',
-    caseholderId: existing?.caseholderId ?? profile?.uid ?? '',
-    status: existing?.status ?? 'active',
+  const knownConcerns = existing.concerns ?? [];
+  const [value, setValue] = useState<BasicsValue>({
+    fullName: existing.fullName,
+    birthDate: existing.birthDate,
+    sex: existing.sex,
+    tracks: residentTracks(existing),
+    concerns: knownConcerns,
+    // Older records only have free text; show it as "other" so nothing is lost.
+    otherConcern: knownConcerns.length ? '' : existing.addiction,
+    admissionDate: existing.admissionDate,
+    room: existing.room,
+    bunk: existing.bunk ?? '',
+    dormId: existing.dormId,
+    bedId: existing.bedId,
+    bedLabel: existing.bedLabel,
+    caseholderId: existing.caseholderId,
+    photo: existing.photo ?? null,
+    consent: existing.guardianConsent ? { name: existing.guardianConsent.name, confirmed: true } : undefined,
+    exception: !!existing.ageException,
   });
+  const [status, setStatus] = useState(existing.status);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-
-  const set = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) => setForm((f) => ({ ...f, [k]: v }));
-  const caseholders = staff.filter((s) => s.active && (s.role === 'caseholder' || s.role === 'admin'));
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (!profile) return;
+    if (!value.tracks.length) {
+      setError('Choose at least one program track.');
+      return;
+    }
+    // Re-check the age only when the birth date was changed, so older records are never blocked.
+    const dateChanged = value.birthDate !== existing.birthDate;
+    if (dateChanged) {
+      const ageError = validateAge(value, { isAdmin: profile.role === 'admin', requireBirth: false });
+      if (ageError) {
+        setError(ageError);
+        return;
+      }
+    }
+    const info = ageInfo(value.birthDate, existing.admissionDate);
     setBusy(true);
     setError('');
     try {
-      if (existing) {
-        await updateDoc(doc(db, 'residents', existing.id), form);
-        await logActivity(profile, 'Edited resident', form.fullName);
-        onSaved?.(existing.id);
-      } else {
-        const resident: Omit<Resident, 'id'> = {
-          ...form,
-          redFlag: false,
-          redFlagNote: '',
-          admin: { guardian: '', contact: '', legal: '' },
-          medical: { illnesses: '', medicines: '', labs: '' },
-          program: { behavior: '', incidents: '', dayPass: 'none' },
-          milestones: buildMilestones(form.track, form.admissionDate),
-          createdAt: new Date().toISOString(),
-        };
-        const ref = await addDoc(collection(db, 'residents'), resident);
-        await logActivity(profile, 'Admitted resident', form.fullName);
-        onSaved?.(ref.id);
+      const leaving = status === 'discharged' && existing.status === 'active';
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'residents', existing.id), {
+        ...(dateChanged
+          ? {
+              guardianConsent:
+                info.needsConsent && value.consent
+                  ? existing.guardianConsent?.name === value.consent.name.trim()
+                    ? existing.guardianConsent
+                    : { name: value.consent.name.trim(), at: new Date().toISOString(), by: profile.name }
+                  : null,
+              ageException: info.outOfRange ? existing.ageException ?? { approvedBy: profile.name, at: new Date().toISOString() } : null,
+            }
+          : {}),
+        fullName: value.fullName.trim(),
+        birthDate: value.birthDate,
+        sex: value.sex,
+        track: value.tracks[0],
+        tracks: value.tracks,
+        concerns: value.concerns,
+        addiction: concernsText(value.concerns, value.otherConcern),
+        caseholderId: value.caseholderId,
+        photo: value.photo,
+        status,
+        // A discharged resident leaves the bed free for someone else.
+        ...(leaving ? placeFields(undefined, undefined) : {}),
+      });
+      if (leaving && placeText(existing)) {
+        addMove(batch, {
+          residentId: existing.id,
+          residentName: value.fullName.trim(),
+          from: placeText(existing),
+          to: 'Discharged',
+          date: today(),
+          reason: 'Discharged',
+          by: profile.name,
+        });
       }
+      await batch.commit();
+      await logActivity(profile, 'Edited resident', value.fullName);
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save.');
@@ -68,79 +114,23 @@ export default function ResidentForm({ existing, staff, onClose, onSaved }: Prop
   }
 
   return (
-    <Modal title={existing ? 'Edit resident' : 'New admission'} onClose={onClose}>
-      <form onSubmit={submit} className="form-grid">
-        <Field label="Full name *">
-          <input value={form.fullName} onChange={(e) => set('fullName', e.target.value)} required />
-        </Field>
-        <Field label="Birth date">
-          <input type="date" value={form.birthDate} onChange={(e) => set('birthDate', e.target.value)} />
-        </Field>
-        <Field label="Sex">
-          <select value={form.sex} onChange={(e) => set('sex', e.target.value)}>
-            <option>Male</option>
-            <option>Female</option>
-            <option>Other</option>
+    <Modal title="Edit resident" onClose={onClose}>
+      <form onSubmit={submit} className="form-stack">
+        <BasicsFields value={value} onChange={setValue} staff={staff} lockAdmissionDate />
+        <p className="muted small-text">Changing the tracks does not change the timeline that was already made.</p>
+        <Field label="Status">
+          <select value={status} onChange={(e) => setStatus(e.target.value as 'active' | 'discharged')}>
+            <option value="active">Active</option>
+            <option value="discharged">Discharged</option>
           </select>
         </Field>
-        <Field label="Program track *">
-          <select
-            value={form.track}
-            onChange={(e) => set('track', e.target.value as Track)}
-            disabled={!!existing}
-            title={existing ? 'The track cannot be changed after admission' : ''}
-          >
-            {(Object.keys(TRACK_LABELS) as Track[]).map((t) => (
-              <option key={t} value={t}>
-                {TRACK_LABELS[t]}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label="Addiction / concern">
-          <input
-            value={form.addiction}
-            onChange={(e) => set('addiction', e.target.value)}
-            placeholder="e.g. Alcohol, online gaming"
-          />
-        </Field>
-        <Field label="Admission date *">
-          <input
-            type="date"
-            value={form.admissionDate}
-            onChange={(e) => set('admissionDate', e.target.value)}
-            disabled={!!existing}
-            required
-          />
-        </Field>
-        <Field label="Room">
-          <input value={form.room} onChange={(e) => set('room', e.target.value)} />
-        </Field>
-        <Field label="Caseholder">
-          <select value={form.caseholderId} onChange={(e) => set('caseholderId', e.target.value)}>
-            <option value="">Unassigned</option>
-            {caseholders.map((s) => (
-              <option key={s.uid} value={s.uid}>
-                {s.name}
-              </option>
-            ))}
-          </select>
-        </Field>
-        {existing && (
-          <Field label="Status">
-            <select value={form.status} onChange={(e) => set('status', e.target.value as 'active' | 'discharged')}>
-              <option value="active">Active</option>
-              <option value="discharged">Discharged</option>
-            </select>
-          </Field>
-        )}
-        {error && <div className="error full">{error}</div>}
-        <div className="form-actions full">
+        {error && <div className="error">{error}</div>}
+        <div className="form-actions">
           <button type="button" className="btn" onClick={onClose}>
             Cancel
           </button>
           <button className="btn primary" disabled={busy}>
-            {busy ? 'Saving…' : existing ? 'Save changes' : 'Admit resident'}
+            {busy ? 'Saving…' : 'Save changes'}
           </button>
         </div>
       </form>

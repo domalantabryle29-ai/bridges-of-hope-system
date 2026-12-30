@@ -1,11 +1,14 @@
 import { doc, updateDoc } from 'firebase/firestore';
-import { Info } from 'lucide-react';
+import { Eye, Info, Minus, Pencil } from 'lucide-react';
 import { db } from '../firebase';
 import { useAuth } from '../auth/AuthContext';
 import { useCollection } from '../lib/useCollection';
 import { logActivity } from '../lib/activity';
+import { ACCESS_TABLE } from '../lib/permissions';
 import { Empty, PageHeader, Spinner } from '../components/ui';
 import { ROLE_LABELS, type Role, type StaffUser } from '../types';
+
+const ROLES = Object.keys(ROLE_LABELS) as Role[];
 
 export default function Staff() {
   const { profile } = useAuth();
@@ -54,9 +57,7 @@ export default function Staff() {
       <div className="notice info">
         <Info size={16} aria-hidden />
         <span>
-        <strong>Role summary.</strong> Administrator: everything. Caseholder: creates and edits residents, admin and program records,
-        sees their own alerts and reports. Nurse: edits the medical record. House Staff: edits program notes, logs visitors.
-        Confidentiality follows the Data Privacy Act of 2012 (RA 10173): use accounts only for work and never share passwords.
+        Use accounts only for work and never share passwords. Resident information is protected by the Data Privacy Act of 2012 (RA 10173).
         </span>
       </div>
 
@@ -112,6 +113,44 @@ export default function Staff() {
           </table>
         </div>
       )}
+
+      <section className="card">
+        <h2 className="card-title">Who can open what</h2>
+        <p className="muted small-text">The facility still needs to confirm this list. The same limits are enforced by the database, not only by hiding buttons.</p>
+        <div className="table-wrap">
+          <table className="access">
+            <thead>
+              <tr>
+                <th>Part of the system</th>
+                {ROLES.map((r) => (
+                  <th key={r}>{ROLE_LABELS[r].split(' /')[0]}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {ACCESS_TABLE.map((row) => (
+                <tr key={row.area}>
+                  <td>
+                    {row.area}
+                    {row.note && <span className="muted small-text block">{row.note}</span>}
+                  </td>
+                  {ROLES.map((r) => {
+                    const l = row.levels[r];
+                    const Icon = l === 'edit' ? Pencil : l === 'view' ? Eye : Minus;
+                    return (
+                      <td key={r}>
+                        <span className={`level ${l}`}>
+                          <Icon size={13} aria-hidden /> {l === 'edit' ? 'Can edit' : l === 'view' ? 'View only' : 'No access'}
+                        </span>
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
     </>
   );
 }

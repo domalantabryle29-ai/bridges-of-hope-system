@@ -1,6 +1,6 @@
 # Bridges of Hope Bulacan: Staff System (concept build)
 
-TypeScript + React (Vite) + Firebase (Authentication and Firestore). Hosted on Hostinger as static files.
+TypeScript + React (Vite) + Firebase (Authentication and Firestore). Hosted on GitHub Pages as static files.
 
 ## Features included
 
@@ -52,7 +52,7 @@ Log in as admin, open **Residents**, and click **Load sample data**. It adds 6 f
 ## Run with the local emulator (no Firebase account needed)
 1. Install **Java JDK 25 or newer** (current firebase-tools needs it). Check with `java -version` in a terminal.
 2. Create a file named `.env` containing one line: `VITE_USE_EMULATOR=true`
-3. Terminal 1: `npm run emulators` (leave it running; saved data is kept in the `emulator-data` folder).
+3. Terminal 1: `npm run emulators` (leave it running; saved data is kept in the `emulator-data` folder). It now starts Auth, Firestore **and Storage** (file uploads for the requirements checklist).
 4. Terminal 2: `npm run dev`, then open http://localhost:5173
 5. Register an account in the app, then open http://localhost:4000 (Emulator UI) > Firestore > `users` > your document and change `role` to `admin` and `active` to `true`.
 6. Back in the app, open Residents and click **Load sample data**.
@@ -78,9 +78,43 @@ RewriteRule . /index.html [L]
 ```
 Then in Firebase console > Authentication > Settings > **Authorized domains**, add your Hostinger domain.
 
+## New admission flow (feature 1)
+- **Residents > New admission** records the basics (photo, birth date, tracks and concerns, dorm and bunk). The next steps are **Contact person**, **Requirements** (sets A to F, with file uploads) and the **Intake interview** (6-step form with a print view). Every step can be finished later.
+- The resident profile has Overview, Admin, Medical and Program tabs. After a relapse, **Start 2nd program** closes the 1st program (kept for viewing) and begins a clean one.
+- **File uploads work only with the emulator** (or when `VITE_STORAGE_ENABLED=true` and Firebase Storage is on, which needs the Blaze plan). On the GitHub Pages copy, ticking a requirement as received still works and a notice explains that uploads are off.
+- **Rules are not deployed by git.** When you push, paste the new `firestore.rules` into Firebase console > Firestore > Rules > Publish. `storage.rules` is only needed once Storage is enabled.
+- Requirement sets live in `src/lib/requirements.ts`; dorms in `src/lib/dorms.ts`.
+
+## Medical and Program records (feature 2)
+- The **Medical** and **Program** tabs each have a records panel: pick a type, a date, add a note and files. View it as a **Timeline** (newest first, grouped by month) or as **Folders** (one per type).
+- Who can add: nurse and administrator (Medical); caseholder and administrator (Program). Only an administrator deletes. Records belong to one program, so a 2nd program starts with empty folders.
+- Administrators edit the type lists with **Record types** (rename, hide, add). They are stored in Firestore `settings/recordTypes`; until saved, the starting lists in `src/lib/recordTypes.ts` are used.
+- Files work with the emulator, like the requirements. New rules were added to both `firestore.rules` and `storage.rules`.
+- **Age check:** admissions need a birth date. Ages outside 16 to 60 need an administrator's approval, and under 18 needs the name of the consenting parent or guardian.
+
+## Features 3 to 8
+- **Medical tab:** *Vital signs* (one sheet per month, High and Low marked, limits under **Normal ranges**), *Medication* (Given, Refused, No stock, On hold per day; copy last month's list) and *Nurse's notes* (cannot be edited once saved).
+- **Dorms and beds:** bed map, moves and swaps, permanent move history, printable list. Administrators edit dorms and beds. Warnings: wrong dorm for the resident's sex, and a high bunk for someone on medication or older.
+- **Billing (administrators only):** rates, one bill per month, other charges, full or partial payments. Payments settle the oldest bill first. A wrong payment is cancelled with a reason, never deleted. Approving a bill locks it.
+- **Belongings** (resident profile) and **Facility stock** (menu): stock in, stock out, recount, stock card, low-stock warning.
+- **Calendar:** events, due program steps and unpaid bills. **Alerts** start 5 days before a date; an administrator can change that on the Alerts page.
+- **Activity log:** changes, sign-ins, and who opened which resident (once every 30 minutes per person and resident). **Staff & access** shows who can open what.
+- **Printouts:** intake form, vital signs, medication sheet, nurse's notes, billing record, belongings, dorm list, facility stock, calendar.
+- **Demo data (emulator only):** Residents > **Fill demo records** adds data for the "(sample)" residents. Clicking it again resets that demo data.
+
+### Settings stored in Firestore (`settings/...`)
+`recordTypes`, `vitalLimits`, `dorms`, `billing`, `reminders`. Until an administrator saves one, the defaults in `src/lib` are used.
+
+### To confirm with the facility
+Vital sign limits, number of bunks per dorm, the age for the lower bunk rule (50 for now), billing due dates, prices left at 0, low-stock levels, and the access table.
+
+## Planned for later
+- **PayMongo online payments** for bills. Needs a PayMongo account and server code (Cloud Functions, paid Blaze plan), because the secret key and payment confirmation cannot live in the website.
+- Mobile app for specific users.
+- SMS, e-mail and phone reminders.
+
 ## Known limits (be honest about these in the paper)
-- **Alerts are in-app only.** They appear when staff open the system. Emailing or texting before a deadline needs server code (Cloud Functions, which requires the Firebase pay-as-you-go plan).
 - **Timeline milestones and day offsets are placeholders** (`src/lib/timeline.ts`). Replace them with what the client confirms.
 - **Visitor photos** are shrunk and stored inside Firestore, not Firebase Storage.
 - **Use fictional data only** until the privacy and consent rules (Data Privacy Act, RA 10173) are settled with the client.
-- Vital signs, billing/insurance and automatic treatment plans were intentionally left out, as the client said.
+- **Reminders show inside the system only.** SMS, e-mail or phone notifications need server code and the paid plan.

@@ -1,20 +1,25 @@
+import { useEffect } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import {
   BarChart3,
+  BedDouble,
   Bell,
+  CalendarDays,
   DoorOpen,
   History,
   KeyRound,
   LayoutDashboard,
   LogOut,
+  Package,
+  ReceiptText,
   Users,
   type LucideIcon,
 } from 'lucide-react';
 import { useAuth } from '../auth/AuthContext';
-import { useCollection } from '../lib/useCollection';
-import { buildAlerts } from '../lib/alerts';
-import { canManageStaff, canViewActivity, canViewReports } from '../lib/permissions';
-import { ROLE_LABELS, type Resident } from '../types';
+import { useAlerts } from '../lib/useAlerts';
+import { forgetSignIn, logSignIn } from '../lib/activity';
+import { canBill, canManageStaff, canViewActivity, canViewReports, canViewStock } from '../lib/permissions';
+import { ROLE_LABELS } from '../types';
 import { usingEmulator } from '../firebase';
 import { LOGO_URL } from '../lib/assets';
 
@@ -36,10 +41,16 @@ const initials = (name: string) =>
 
 export default function Layout() {
   const { profile, logout } = useAuth();
-  const { data: residents } = useCollection<Resident>('residents');
+  const { alerts } = useAlerts();
+  const uid = profile?.uid;
+  useEffect(() => {
+    if (profile) void logSignIn(profile);
+    // once per account, not on every profile change
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [uid]);
   if (!profile) return null;
 
-  const alertCount = buildAlerts(residents, profile).length;
+  const alertCount = alerts.length;
 
   const groups: { title: string; items: NavItem[] }[] = [
     {
@@ -47,11 +58,15 @@ export default function Layout() {
       items: [
         { to: '/', label: 'Dashboard', Icon: LayoutDashboard, show: true },
         { to: '/alerts', label: 'Alerts', Icon: Bell, show: true, badge: alertCount },
+        { to: '/calendar', label: 'Calendar', Icon: CalendarDays, show: true },
       ],
     },
     {
       title: 'Resident care',
-      items: [{ to: '/residents', label: 'Residents', Icon: Users, show: true }],
+      items: [
+        { to: '/residents', label: 'Residents', Icon: Users, show: true },
+        { to: '/dorms', label: 'Dorms and beds', Icon: BedDouble, show: true },
+      ],
     },
     {
       title: 'Daily life',
@@ -60,6 +75,8 @@ export default function Layout() {
     {
       title: 'Management',
       items: [
+        { to: '/billing', label: 'Billing', Icon: ReceiptText, show: canBill(profile.role) },
+        { to: '/inventory', label: 'Facility stock', Icon: Package, show: canViewStock(profile.role) },
         { to: '/reports', label: 'Reports', Icon: BarChart3, show: canViewReports(profile.role) },
         { to: '/activity', label: 'Activity log', Icon: History, show: canViewActivity(profile.role) },
         { to: '/staff', label: 'Staff & access', Icon: KeyRound, show: canManageStaff(profile.role) },
@@ -105,7 +122,10 @@ export default function Layout() {
             <strong title={profile.name}>{profile.name}</strong>
             <span>{ROLE_LABELS[profile.role]}</span>
           </div>
-          <button className="icon-btn logout" onClick={logout} aria-label="Log out" title="Log out">
+          <button className="icon-btn logout" onClick={() => {
+              forgetSignIn();
+              void logout();
+            }} aria-label="Log out" title="Log out">
             <LogOut size={18} aria-hidden />
           </button>
         </div>

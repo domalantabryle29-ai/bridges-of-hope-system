@@ -7,7 +7,7 @@ import { useAuth } from '../auth/AuthContext';
 import { useCollection } from '../lib/useCollection';
 import { logActivity } from '../lib/activity';
 import { compressImage } from '../lib/image';
-import { formatDate, formatTime, today } from '../lib/dates';
+import { formatDate, formatTime, localDate, today } from '../lib/dates';
 import { EmptyState, Field, Modal, PageHeader, Spinner } from '../components/ui';
 import type { Resident, Visitor } from '../types';
 
@@ -26,7 +26,7 @@ export default function Visitors() {
 
   if (!profile) return null;
   const now = today();
-  const shown = onlyToday ? visitors.filter((v) => v.timeIn.slice(0, 10) === now) : visitors;
+  const shown = onlyToday ? visitors.filter((v) => localDate(v.timeIn) === now) : visitors;
 
   async function checkOut(v: Visitor) {
     if (!profile) return;

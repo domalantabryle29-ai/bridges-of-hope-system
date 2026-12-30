@@ -8,7 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "emulators": "npx firebase-tools emulators:start --only auth,firestore --project demo-bridges-of-hope --import=./emulator-data --export-on-exit=./emulator-data"
+    "emulators": "npx firebase-tools emulators:start --only auth,firestore,storage --project demo-bridges-of-hope --import=./emulator-data --export-on-exit=./emulator-data"
   },
   "dependencies": {
     "@fontsource-variable/figtree": "^6.0.0",

@@ -1,0 +1,41 @@
+rules_version = '2';
+
+// File storage rules: admission requirement documents (administrators and caseholders only),
+// and the files attached to Medical and Program records.
+service firebase.storage {
+  match /b/{bucket}/o {
+    function me() {
+      return firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data;
+    }
+    function isStaff(roles) {
+      return request.auth != null
+        && firestore.exists(/databases/(default)/documents/users/$(request.auth.uid))
+        && me().active == true
+        && me().role in roles;
+    }
+    function okFile() {
+      return request.resource.size < 25 * 1024 * 1024;
+    }
+
+    match /residents/{residentId}/requirements/{allPaths=**} {
+      allow read, delete: if isStaff(['admin', 'caseholder']);
+      allow create, update: if isStaff(['admin', 'caseholder']) && okFile();
+    }
+
+    match /residents/{residentId}/medicalRecords/{allPaths=**} {
+      allow read: if isStaff(['admin', 'caseholder', 'nurse']);
+      allow delete: if isStaff(['admin', 'nurse']);
+      allow create, update: if isStaff(['admin', 'nurse']) && okFile();
+    }
+
+    match /residents/{residentId}/programRecords/{allPaths=**} {
+      allow read: if isStaff(['admin', 'caseholder', 'nurse', 'houseStaff']);
+      allow delete: if isStaff(['admin', 'caseholder']);
+      allow create, update: if isStaff(['admin', 'caseholder']) && okFile();
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

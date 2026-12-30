@@ -37,10 +37,120 @@ service cloud.firestore {
       allow create: if isActive() && role() in ['admin', 'caseholder'];
       allow update: if isActive() && (
         role() in ['admin', 'caseholder']
-        || (role() == 'nurse' && changedOnly(['medical']))
         || (role() == 'houseStaff' && changedOnly(['program']))
       );
       allow delete: if isActive() && role() == 'admin';
+    }
+
+    // One record per program (1st program, 2nd program...). Holds the admission requirements and the
+    // intake interview, so a second admission starts with a clean set. Not for house staff.
+    match /residents/{id}/programs/{no} {
+      allow read: if isActive() && role() in ['admin', 'caseholder', 'nurse'];
+      allow create: if isActive() && role() in ['admin', 'caseholder'];
+      allow update: if isActive() && (
+        role() in ['admin', 'caseholder']
+        || (role() == 'nurse' && changedOnly(['intake', 'intakeStatus', 'intakeUpdatedAt', 'intakeUpdatedBy']))
+      );
+      allow delete: if isActive() && role() == 'admin';
+    }
+
+    // Legal and medical text of each program, apart from the main record because rules cannot hide single fields.
+    match /residents/{id}/legalDetails/{no} {
+      allow read: if isActive() && role() in ['admin', 'caseholder'];
+      allow create, update: if isActive() && role() in ['admin', 'caseholder'];
+      allow delete: if isActive() && role() == 'admin';
+    }
+    match /residents/{id}/medicalDetails/{no} {
+      allow read: if isActive() && role() in ['admin', 'caseholder', 'nurse'];
+      allow create, update: if isActive() && role() in ['admin', 'nurse'];
+      allow delete: if isActive() && role() == 'admin';
+    }
+
+    // Medical records (lab results, X-rays...): nurse and administrator add them; only an administrator deletes.
+    match /residents/{id}/medicalRecords/{rid} {
+      allow read: if isActive() && role() in ['admin', 'caseholder', 'nurse'];
+      allow create, update: if isActive() && role() in ['admin', 'nurse'];
+      allow delete: if isActive() && role() == 'admin';
+    }
+
+    // Program records (interviews, tests, case studies): caseholder and administrator add them.
+    match /residents/{id}/programRecords/{rid} {
+      allow read: if isActive();
+      allow create, update: if isActive() && role() in ['admin', 'caseholder'];
+      allow delete: if isActive() && role() == 'admin';
+    }
+
+    // Vital signs and medication sheets, one document per month: nurse and administrator write them.
+    match /residents/{id}/vitals/{month} {
+      allow read: if isActive() && role() in ['admin', 'caseholder', 'nurse'];
+      allow create, update: if isActive() && role() in ['admin', 'nurse'];
+      allow delete: if isActive() && role() == 'admin';
+    }
+    match /residents/{id}/medSheets/{month} {
+      allow read: if isActive() && role() in ['admin', 'caseholder', 'nurse'];
+      allow create, update: if isActive() && role() in ['admin', 'nurse'];
+      allow delete: if isActive() && role() == 'admin';
+    }
+
+    // Nurse's notes are kept exactly as written: nobody can edit one, and the writer cannot pose as someone else.
+    match /residents/{id}/nurseNotes/{note} {
+      allow read: if isActive() && role() in ['admin', 'caseholder', 'nurse'];
+      allow create: if isActive() && role() in ['admin', 'nurse'] && request.resource.data.uid == request.auth.uid;
+      allow update: if false;
+      allow delete: if isActive() && role() == 'admin';
+    }
+
+    // A resident's belongings and their stock history.
+    match /residents/{id}/belongings/{item} {
+      allow read: if isActive();
+      allow create, update: if isActive() && role() in ['admin', 'caseholder', 'houseStaff'];
+      allow delete: if isActive() && role() == 'admin';
+    }
+    match /residents/{id}/belongingMoves/{move} {
+      allow read: if isActive();
+      allow create: if isActive() && role() in ['admin', 'caseholder', 'houseStaff'];
+      allow update, delete: if false;
+    }
+
+    // Bed moves: a permanent history.
+    match /bedMoves/{id} {
+      allow read: if isActive();
+      allow create: if isActive() && role() in ['admin', 'caseholder'];
+      allow update, delete: if false;
+    }
+
+    // Billing: administrators only. Payments are voided, never deleted.
+    match /bills/{id} {
+      allow read, create, update, delete: if isActive() && role() == 'admin';
+    }
+    match /payments/{id} {
+      allow read, create: if isActive() && role() == 'admin';
+      allow update: if isActive() && role() == 'admin' && changedOnly(['voided']);
+      allow delete: if false;
+    }
+
+    // Facility stock: administrators change it, nurses can look.
+    match /stockItems/{id} {
+      allow read: if isActive() && role() in ['admin', 'nurse'];
+      allow create, update, delete: if isActive() && role() == 'admin';
+    }
+    match /stockMoves/{id} {
+      allow read: if isActive() && role() in ['admin', 'nurse'];
+      allow create: if isActive() && role() == 'admin';
+      allow update, delete: if false;
+    }
+
+    // Calendar: the person who made an event, or an administrator, can change it.
+    match /events/{id} {
+      allow read: if isActive();
+      allow create: if isActive() && role() in ['admin', 'caseholder', 'nurse'] && request.resource.data.createdByUid == request.auth.uid;
+      allow update, delete: if isActive() && (role() == 'admin' || resource.data.createdByUid == request.auth.uid);
+    }
+
+    // Settings that administrators can edit: record types, vital sign limits, dorms, rates, reminders.
+    match /settings/{name} {
+      allow read: if isActive() && (name != 'billing' || role() == 'admin');
+      allow write: if isActive() && role() == 'admin';
     }
 
     match /visitors/{id} {
@@ -52,7 +162,7 @@ service cloud.firestore {
     // and nobody can edit or delete entries.
     match /activity/{id} {
       allow read: if isActive() && role() == 'admin';
-      allow create: if isActive();
+      allow create: if isActive() && request.resource.data.uid == request.auth.uid;
       allow update, delete: if false;
     }
   }

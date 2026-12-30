@@ -1,17 +1,20 @@
 import { Link } from 'react-router-dom';
-import { BellRing, CheckCircle2, DoorOpen, UserPlus, Users, type LucideIcon } from 'lucide-react';
+import { BellRing, CheckCircle2, CalendarDays, DoorOpen, UserPlus, Users, type LucideIcon } from 'lucide-react';
 import { useAuth } from '../auth/AuthContext';
 import { useCollection } from '../lib/useCollection';
-import { buildAlerts } from '../lib/alerts';
+import { useAlerts } from '../lib/useAlerts';
+import { clock } from '../lib/dates';
 import { canCreateResident } from '../lib/permissions';
-import { daysBetween, formatTime, today } from '../lib/dates';
+import { daysBetween, formatTime, localDate, parseDate, today } from '../lib/dates';
 import { EmptyState, PageHeader, Spinner } from '../components/ui';
 import AlertRow from '../components/AlertRow';
-import { TRACK_LABELS, type Resident, type Track, type Visitor } from '../types';
+import { TRACK_LABELS, residentTracks, type CalendarEvent, type Resident, type Track, type Visitor } from '../types';
 
 export default function Dashboard() {
   const { profile } = useAuth();
   const { data: residents, loading } = useCollection<Resident>('residents');
+  const { alerts } = useAlerts();
+  const { data: events } = useCollection<CalendarEvent>('events');
   const { data: visitors } = useCollection<Visitor>('visitors', 'timeIn', 'desc', 200);
   if (!profile) return null;
   if (loading) return <Spinner />;
@@ -22,16 +25,19 @@ export default function Dashboard() {
   const recent = active
     .filter((r) => daysBetween(r.admissionDate, now) <= 30)
     .sort((a, b) => b.admissionDate.localeCompare(a.admissionDate));
-  const alerts = buildAlerts(residents, profile);
+  const coming = events
+    .filter((e) => e.date >= now && daysBetween(now, e.date) <= 7)
+    .sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start));
   const overdue = alerts.filter((a) => a.kind === 'overdue').length;
   const soon = alerts.filter((a) => a.kind === 'dueSoon').length;
   const flags = alerts.filter((a) => a.kind === 'redFlag').length;
-  const todaysVisitors = visitors.filter((v) => v.timeIn.slice(0, 10) === now);
+  const others = alerts.length - overdue - soon - flags;
+  const todaysVisitors = visitors.filter((v) => localDate(v.timeIn) === now);
   const inside = todaysVisitors.filter((v) => !v.timeOut).length;
 
   const tracks = (Object.keys(TRACK_LABELS) as Track[]).map((t) => ({
     label: TRACK_LABELS[t].split(' (')[0],
-    value: active.filter((r) => r.track === t).length,
+    value: active.filter((r) => residentTracks(r).includes(t)).length,
   }));
   const maxTrack = Math.max(1, ...tracks.map((t) => t.value));
 
@@ -53,7 +59,7 @@ export default function Dashboard() {
               <DoorOpen size={16} aria-hidden /> Check in visitor
             </Link>
             {canCreateResident(profile.role) && (
-              <Link to="/residents?new=1" className="btn primary">
+              <Link to="/residents/new" className="btn primary">
                 <UserPlus size={16} aria-hidden /> New admission
               </Link>
             )}
@@ -79,7 +85,11 @@ export default function Dashboard() {
           tone={alerts.length ? 'warning' : 'success'}
           label="Open alerts"
           value={alerts.length}
-          context={alerts.length ? `${overdue} overdue · ${soon} due soon · ${flags} flagged` : 'All clear'}
+          context={
+            alerts.length
+              ? [`${overdue} overdue`, `${soon} due soon`, flags && `${flags} flagged`, others && `${others} other`].filter(Boolean).join(' · ')
+              : 'All clear'
+          }
         />
         <Kpi
           Icon={DoorOpen}
@@ -111,7 +121,7 @@ export default function Dashboard() {
             />
           ) : (
             <div className="alert-list">
-              {alerts.slice(0, 5).map((a) => (
+              {alerts.slice(0, 9).map((a) => (
                 <AlertRow key={a.key} alert={a} />
               ))}
             </div>
@@ -119,6 +129,35 @@ export default function Dashboard() {
         </section>
 
         <div className="stack">
+          <section className="card panel">
+            <div className="card-head">
+              <h2>Next 7 days</h2>
+              <Link to="/calendar" className="text-link">
+                Open calendar
+              </Link>
+            </div>
+            {coming.length === 0 ? (
+              <EmptyState icon={CalendarDays} title="Nothing scheduled" text="Meetings and seminars added to the calendar show here." />
+            ) : (
+              <ul className="list">
+                {coming.slice(0, 5).map((e) => (
+                  <li key={e.id}>
+                    <div className="grow">
+                      <Link to={`/calendar?date=${e.date}`} className="strong">
+                        {e.title}
+                      </Link>
+                      <span className="muted small-text block">{[e.type, e.residentName].filter(Boolean).join(' · ')}</span>
+                    </div>
+                    <span className="tag info">
+                      {e.date === now ? 'Today' : parseDate(e.date).toLocaleDateString('en-PH', { weekday: 'short', day: 'numeric', month: 'short' })}
+                      {e.start && `, ${clock(e.start)}`}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
           <section className="card panel">
             <div className="card-head">
               <h2>Today&apos;s visitors</h2>
@@ -168,7 +207,7 @@ export default function Dashboard() {
                 text="The program mix appears after the first admission."
                 actions={
                   canCreateResident(profile.role) ? (
-                    <Link to="/residents?new=1" className="btn primary small">
+                    <Link to="/residents/new" className="btn primary small">
                       <UserPlus size={14} aria-hidden /> New admission
                     </Link>
                   ) : undefined

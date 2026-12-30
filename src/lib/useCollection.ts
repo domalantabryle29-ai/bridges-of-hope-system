@@ -15,12 +15,19 @@ export function useCollection<T>(
   orderField?: string,
   direction: 'asc' | 'desc' = 'asc',
   max?: number,
+  /** False = do not read at all, for lists the person is not allowed to open. */
+  enabled = true,
 ) {
   const [data, setData] = useState<(T & { id: string })[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(enabled);
   const [error, setError] = useState('');
 
   useEffect(() => {
+    if (!enabled) {
+      setData([]);
+      setLoading(false);
+      return;
+    }
     const constraints: QueryConstraint[] = [];
     if (orderField) constraints.push(orderBy(orderField, direction));
     if (max) constraints.push(limit(max));
@@ -36,7 +43,7 @@ export function useCollection<T>(
         setLoading(false);
       },
     );
-  }, [name, orderField, direction, max]);
+  }, [name, orderField, direction, max, enabled]);
 
   return { data, loading, error };
 }

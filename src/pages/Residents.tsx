@@ -1,33 +1,28 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Flag, Search, UserPlus, Users } from 'lucide-react';
+import { movePrivateDetails, needsMove } from '../lib/privateDetails';
+import { placeText } from '../lib/dorms';
 import { useAuth } from '../auth/AuthContext';
 import { useCollection } from '../lib/useCollection';
 import { canCreateResident } from '../lib/permissions';
-import { seedResidents } from '../lib/seed';
+import { usingEmulator } from '../firebase';
+import { seedDemoRecords, seedResidents } from '../lib/seed';
 import { logActivity } from '../lib/activity';
 import { daysBetween, formatDate, today } from '../lib/dates';
 import { EmptyState, PageHeader, Spinner } from '../components/ui';
-import ResidentForm from '../components/ResidentForm';
-import { TRACK_LABELS, type Resident, type StaffUser, type Track } from '../types';
+import { TRACK_LABELS, residentTracks, type Resident, type StaffUser, type Track } from '../types';
 
 export default function Residents() {
   const { profile } = useAuth();
-  const navigate = useNavigate();
   const { data: residents, loading, error } = useCollection<Resident>('residents', 'fullName');
   const { data: staff } = useCollection<StaffUser>('users');
   const [search, setSearch] = useState('');
   const [track, setTrack] = useState<'all' | Track>('all');
   const [status, setStatus] = useState<'active' | 'discharged' | 'all'>('active');
   const [mineOnly, setMineOnly] = useState(false);
-  const [params, setParams] = useSearchParams();
-  const [showForm, setShowForm] = useState(params.get('new') === '1');
   const [seeding, setSeeding] = useState(false);
-
-  // Opened from a dashboard shortcut (?new=1): clear the flag so a refresh does not reopen it
-  useEffect(() => {
-    if (params.get('new')) setParams({}, { replace: true });
-  }, [params, setParams]);
+  const [seedNote, setSeedNote] = useState('');
 
   const caseholderName = (uid: string) => staff.find((s) => s.uid === uid)?.name ?? '-';
 
@@ -36,11 +31,28 @@ export default function Residents() {
     return residents.filter(
       (r) =>
         (status === 'all' || r.status === status) &&
-        (track === 'all' || r.track === track) &&
+        (track === 'all' || residentTracks(r).includes(track)) &&
         (!mineOnly || r.caseholderId === profile?.uid) &&
-        (!q || r.fullName.toLowerCase().includes(q) || r.room.toLowerCase().includes(q) || r.addiction.toLowerCase().includes(q)),
+        (!q || r.fullName.toLowerCase().includes(q) || placeText(r).toLowerCase().includes(q) || (r.addiction ?? '').toLowerCase().includes(q)),
     );
   }, [residents, search, track, status, mineOnly, profile?.uid]);
+
+  // One time only: older records kept legal and medical text where every staff role could read it.
+  const moving = useRef(false);
+  const isAdmin = profile?.role === 'admin';
+  useEffect(() => {
+    const old = isAdmin ? residents.filter(needsMove) : [];
+    if (!old.length || moving.current) return;
+    moving.current = true;
+    void (async () => {
+      try {
+        for (const r of old) await movePrivateDetails(r);
+        if (profile) await logActivity(profile, 'Moved private details to a safer place', `${old.length} residents`);
+      } catch (err) {
+        setSeedNote(`Some private details could not be moved yet: ${err instanceof Error ? err.message : 'unknown error'}`);
+      }
+    })();
+  }, [isAdmin, residents, profile]);
 
   if (!profile) return null;
 
@@ -49,6 +61,21 @@ export default function Residents() {
     setSeeding(true);
     await seedResidents(profile);
     await logActivity(profile, 'Loaded sample residents', '6 fictional residents');
+    setSeeding(false);
+  }
+
+  // Emulator only: vital signs, medicines, bills, belongings, stock and events for the sample residents.
+  async function loadDemo() {
+    if (!profile) return;
+    setSeeding(true);
+    setSeedNote('');
+    try {
+      const n = await seedDemoRecords(profile, residents);
+      await logActivity(profile, 'Filled demo records', `${n} sample residents`);
+      setSeedNote(`Demo records are ready for ${n} sample residents. The residents you added yourself were not changed.`);
+    } catch (err) {
+      setSeedNote(err instanceof Error ? err.message : 'Could not load the demo records.');
+    }
     setSeeding(false);
   }
 
@@ -65,20 +92,31 @@ export default function Residents() {
                   {seeding ? 'Loading…' : 'Load sample data'}
                 </button>
               )}
-              <button className="btn primary" onClick={() => setShowForm(true)}>
+              {profile.role === 'admin' && usingEmulator && residents.some((r) => r.fullName.endsWith('(sample)')) && (
+                <button className="btn" onClick={loadDemo} disabled={seeding}>
+                  {seeding ? 'Loading…' : 'Fill demo records'}
+                </button>
+              )}
+              <Link to="/residents/new" className="btn primary">
                 <UserPlus size={16} aria-hidden /> New admission
-              </button>
+              </Link>
             </>
           )
         }
       />
+
+      {seedNote && (
+        <div className="notice info" role="status">
+          <span>{seedNote}</span>
+        </div>
+      )}
 
       <div className="toolbar">
         <div className="search-wrap">
           <Search size={16} aria-hidden />
           <input
             className="search"
-            placeholder="Search name, room or concern…"
+            placeholder="Search name, dorm or concern…"
             aria-label="Search residents"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -117,9 +155,9 @@ export default function Residents() {
               actions={
                 canCreateResident(profile.role) ? (
                   <>
-                    <button className="btn primary small" onClick={() => setShowForm(true)}>
+                    <Link to="/residents/new" className="btn primary small">
                       <UserPlus size={14} aria-hidden /> New admission
-                    </button>
+                    </Link>
                     {profile.role === 'admin' && (
                       <button className="btn small" onClick={loadSamples} disabled={seeding}>
                         {seeding ? 'Loading…' : 'Load sample data'}
@@ -141,7 +179,7 @@ export default function Residents() {
                 <th>Name</th>
                 <th>Track</th>
                 <th>Concern</th>
-                <th>Room</th>
+                <th>Dorm and bed</th>
                 <th>Day</th>
                 <th>Admitted</th>
                 <th>Caseholder</th>
@@ -159,9 +197,9 @@ export default function Residents() {
                       {r.fullName}
                     </Link>
                   </td>
-                  <td>{TRACK_LABELS[r.track].split(' (')[0]}</td>
+                  <td>{residentTracks(r).map((t) => TRACK_LABELS[t].split(' (')[0]).join(' + ')}</td>
                   <td>{r.addiction || '-'}</td>
-                  <td>{r.room || '-'}</td>
+                  <td>{placeText(r) || '-'}</td>
                   <td>{r.status === 'active' ? daysBetween(r.admissionDate, today()) + 1 : '-'}</td>
                   <td>{formatDate(r.admissionDate)}</td>
                   <td>{caseholderName(r.caseholderId)}</td>
@@ -175,9 +213,6 @@ export default function Residents() {
         </div>
       )}
 
-      {showForm && (
-        <ResidentForm staff={staff} onClose={() => setShowForm(false)} onSaved={(id) => navigate(`/residents/${id}`)} />
-      )}
     </>
   );
 }

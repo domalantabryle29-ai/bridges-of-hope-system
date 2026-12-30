@@ -1,9 +1,9 @@
 import { useAuth } from '../auth/AuthContext';
 import { useCollection } from '../lib/useCollection';
-import { addDays, daysBetween, toISODate, today } from '../lib/dates';
+import { addDays, daysBetween, localDate, toISODate, today } from '../lib/dates';
 import { logActivity } from '../lib/activity';
 import { PageHeader, Spinner } from '../components/ui';
-import { TRACK_LABELS, type Resident, type Track, type Visitor } from '../types';
+import { TRACK_LABELS, residentTracks, type Resident, type Track, type Visitor } from '../types';
 
 export default function Reports() {
   const { profile } = useAuth();
@@ -18,7 +18,7 @@ export default function Reports() {
 
   const byTrack = (Object.keys(TRACK_LABELS) as Track[]).map((t) => ({
     label: TRACK_LABELS[t].split(' (')[0],
-    value: active.filter((r) => r.track === t).length,
+    value: active.filter((r) => residentTracks(r).includes(t)).length,
   }));
 
   const overdue = active.flatMap((r) =>
@@ -28,7 +28,7 @@ export default function Reports() {
   const last7 = Array.from({ length: 7 }, (_, i) => addDays(now, i - 6));
   const visitsPerDay = last7.map((d) => ({
     label: d.slice(5),
-    value: visitors.filter((v) => v.timeIn.slice(0, 10) === d).length,
+    value: visitors.filter((v) => localDate(v.timeIn) === d).length,
   }));
 
   const totalMilestones = active.reduce((n, r) => n + r.milestones.length, 0);
@@ -42,7 +42,7 @@ export default function Reports() {
     const header = ['Name', 'Track', 'Concern', 'Room', 'Admission date', 'Status', 'Milestones done', 'Milestones total'];
     const rows = residents.map((r) => [
       r.fullName,
-      TRACK_LABELS[r.track],
+      residentTracks(r).map((t) => TRACK_LABELS[t]).join(' + '),
       r.addiction,
       r.room,
       r.admissionDate,

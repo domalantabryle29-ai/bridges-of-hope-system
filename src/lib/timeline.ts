@@ -1,8 +1,7 @@
 import type { Milestone, Track } from '../types';
 import { addDays } from './dates';
 
-// PLACEHOLDER template (feature 3). The client said treatment plans are "very dynamic",
-// so these day offsets are only a starting point. Replace them with the center's real
+// PLACEHOLDER template. Treatment plans differ per resident, so these day offsets are only a starting point. Replace them with the center's real
 // milestones after the client confirms them.
 interface Template {
   title: string;

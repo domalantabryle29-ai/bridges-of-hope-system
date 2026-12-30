@@ -1,58 +1,109 @@
-import { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
-import { AlertTriangle, ArrowLeft, Check, CheckCircle2, Clock, Flag, FlagOff, Pencil, X } from 'lucide-react';
-import { doc, onSnapshot, updateDoc } from 'firebase/firestore';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { ArrowLeft, ClipboardCheck, Flag, FlagOff, Pencil } from 'lucide-react';
+import { doc, updateDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 import { useAuth } from '../auth/AuthContext';
 import { useCollection } from '../lib/useCollection';
-import { canEditResident, canEditSection, canViewSection, type Section } from '../lib/permissions';
-import { logActivity } from '../lib/activity';
+import { canBill, canEditBelongings, canEditCharts, canEditResident, canEditSection, canViewSection } from '../lib/permissions';
+import { logActivity, logView } from '../lib/activity';
+import { useResident } from '../lib/useResident';
+import { placeText } from '../lib/dorms';
+import BillingPanel from '../components/billing/BillingPanel';
+import MedicationSheet from '../components/medical/MedicationSheet';
+import NurseNotes from '../components/medical/NurseNotes';
+import VitalSigns from '../components/medical/VitalSigns';
+import Belongings from '../components/stock/Belongings';
+import { admissionProgress } from '../lib/admission';
+import { currentProgramNo, ensureProgram, ordinal, usePrograms, viewOfProgram } from '../lib/programs';
 import { daysBetween, formatDate, today } from '../lib/dates';
-import { Empty, Field, PageHeader, Spinner } from '../components/ui';
+import { Empty, PageHeader, Spinner } from '../components/ui';
 import ResidentForm from '../components/ResidentForm';
-import { TRACK_LABELS, type Milestone, type Resident, type StaffUser } from '../types';
+import ContactPersons from '../components/resident/ContactPersons';
+import RequirementsChecklist from '../components/resident/RequirementsChecklist';
+import IntakeCard from '../components/resident/IntakeCard';
+import LatestMedical from '../components/resident/LatestMedical';
+import ProgramBar from '../components/resident/ProgramBar';
+import SectionForm, { sectionNote } from '../components/resident/SectionForm';
+import PrivateForm from '../components/resident/PrivateForm';
+import Timeline from '../components/resident/Timeline';
+import RecordsPanel from '../components/resident/RecordsPanel';
+import { TRACK_LABELS, residentTracks, type StaffUser } from '../types';
 
-type Tab = 'overview' | 'timeline' | Section;
+type Tab = 'overview' | 'admin' | 'medical' | 'program' | 'belongings';
+
+const initials = (name: string) =>
+  name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0]!.toUpperCase())
+    .join('');
 
 export default function ResidentDetail() {
   const { id } = useParams();
   const { profile } = useAuth();
   const { data: staff } = useCollection<StaffUser>('users');
-  const [resident, setResident] = useState<Resident | null | undefined>(undefined);
-  const [tab, setTab] = useState<Tab>('overview');
+  const stored = useResident(id);
+  // The tab lives in the address, so links from alerts open the right place and Back works.
+  const [params, setParams] = useSearchParams();
+  const go = (t: Tab, view?: string) => setParams(view ? { tab: t, view } : { tab: t }, { replace: true });
   const [editing, setEditing] = useState(false);
+  const [viewNo, setViewNo] = useState<number | null>(null);
 
+  const role = profile?.role;
+  // Program records hold the requirements and the intake form: not for house staff.
+  const seesPrograms = !!role && (role === 'admin' || role === 'caseholder' || role === 'nurse');
+  const { programs, loading: programsLoading } = usePrograms(id, seesPrograms);
+
+  const name = stored?.fullName;
   useEffect(() => {
-    if (!id) return;
-    return onSnapshot(
-      doc(db, 'residents', id),
-      (snap) => setResident(snap.exists() ? ({ ...(snap.data() as Resident), id: snap.id }) : null),
-      () => setResident(null),
-    );
-  }, [id]);
+    if (profile && id && name) void logView(profile, id, name);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, name, profile?.uid]);
 
-  if (!profile) return null;
+  const currentNo = stored ? currentProgramNo(stored) : 1;
+  const shownNo = viewNo ?? currentNo;
+  const program = programs.find((p) => p.no === shownNo);
+  const isCurrent = shownNo === currentNo;
+
+  // Residents added before programs existed get their first program record the first time an editor opens them.
+  useEffect(() => {
+    if (stored && role && (role === 'admin' || role === 'caseholder') && !programsLoading && !programs.some((p) => p.no === currentNo)) {
+      void ensureProgram(stored.id, currentNo, stored.admissionDate);
+    }
+  }, [stored, role, programsLoading, programs, currentNo]);
+
+  const resident = useMemo(() => (stored ? viewOfProgram(stored, program, shownNo) : stored), [stored, program, shownNo]);
+
+  if (!profile || !role) return null;
   if (resident === undefined) return <Spinner />;
-  if (resident === null) return <Empty text="Resident not found, or you do not have access." />;
+  if (resident === null || !stored) return <Empty text="Resident not found, or you do not have access." />;
 
-  const role = profile.role;
-  const canEdit = canEditResident(role);
+  const canEdit = canEditResident(role) && isCurrent;
   const caseholder = staff.find((s) => s.uid === resident.caseholderId)?.name ?? 'Unassigned';
+  const tracks = residentTracks(resident);
+  const progress = admissionProgress(stored, programs.find((p) => p.no === currentNo));
 
   const tabs: { key: Tab; label: string; show: boolean }[] = [
     { key: 'overview', label: 'Overview', show: true },
-    { key: 'timeline', label: 'Timeline', show: true },
     { key: 'admin', label: 'Admin', show: canViewSection(role, 'admin') },
     { key: 'medical', label: 'Medical', show: canViewSection(role, 'medical') },
     { key: 'program', label: 'Program', show: canViewSection(role, 'program') },
+    { key: 'belongings', label: 'Belongings', show: true },
   ];
+  const wanted = params.get('tab');
+  const tab: Tab = tabs.find((t) => t.show && t.key === wanted)?.key ?? 'overview';
+  const view = params.get('view') ?? '';
+  const adminView = canBill(role) && view === 'billing' ? 'billing' : 'requirements';
+  const medView = ['vitals', 'medication', 'notes', 'records'].includes(view) ? view : 'intake';
 
   async function toggleFlag() {
-    if (!resident || !profile) return;
-    const next = !resident.redFlag;
-    const note = next ? window.prompt('Why does this resident need attention?', resident.redFlagNote) ?? '' : '';
-    await updateDoc(doc(db, 'residents', resident.id), { redFlag: next, redFlagNote: note });
-    await logActivity(profile, next ? 'Added red flag' : 'Removed red flag', resident.fullName);
+    if (!stored || !profile) return;
+    const next = !stored.redFlag;
+    const note = next ? window.prompt('Why does this resident need attention?', stored.redFlagNote) ?? '' : '';
+    await updateDoc(doc(db, 'residents', stored.id), { redFlag: next, redFlagNote: note });
+    await logActivity(profile, next ? 'Added red flag' : 'Removed red flag', stored.fullName);
   }
 
   return (
@@ -62,25 +113,59 @@ export default function ResidentDetail() {
           <ArrowLeft size={16} aria-hidden /> All residents
         </Link>
       </p>
-      <PageHeader
-        title={resident.fullName}
-        subtitle={`${TRACK_LABELS[resident.track]} · ${resident.addiction || 'concern not set'}`}
-        actions={
-          canEdit && (
-            <>
-              <button className="btn" onClick={toggleFlag}>
-                {resident.redFlag ? <FlagOff size={16} aria-hidden /> : <Flag size={16} aria-hidden />}
-                {resident.redFlag ? 'Remove red flag' : 'Red flag'}
-              </button>
-              <button className="btn" onClick={() => setEditing(true)}>
-                <Pencil size={16} aria-hidden /> Edit
-              </button>
-            </>
-          )
-        }
-      />
 
-      {resident.redFlag && (
+      <div className="profile-head">
+        <span className="profile-photo" aria-hidden={!stored.photo}>
+          {stored.photo ? <img src={stored.photo} alt={`Photo of ${stored.fullName}`} /> : initials(stored.fullName)}
+        </span>
+        <div className="profile-title">
+          <PageHeader
+            title={resident.fullName}
+            subtitle={`${tracks.map((t) => TRACK_LABELS[t].split(' (')[0]).join(' + ')} · ${resident.addiction || 'concern not set'}`}
+            actions={
+              canEditResident(role) &&
+              isCurrent && (
+                <>
+                  <button className="btn" onClick={toggleFlag}>
+                    {resident.redFlag ? <FlagOff size={16} aria-hidden /> : <Flag size={16} aria-hidden />}
+                    {resident.redFlag ? 'Remove red flag' : 'Red flag'}
+                  </button>
+                  <button className="btn" onClick={() => setEditing(true)}>
+                    <Pencil size={16} aria-hidden /> Edit
+                  </button>
+                </>
+              )
+            }
+          />
+          {seesPrograms && (
+            <ProgramBar
+              resident={stored}
+              programs={programs}
+              viewNo={shownNo}
+              onView={(n) => {
+                setViewNo(n === currentNo ? null : n);
+              }}
+              staff={staff}
+              canEdit={canEditResident(role)}
+            />
+          )}
+        </div>
+      </div>
+
+      {!isCurrent && (
+        <div className="notice info" role="status">
+          <span>
+            You are viewing the <strong>{ordinal(shownNo)} program</strong>
+            {program?.endDate ? `, which ended ${formatDate(program.endDate)}` : ''}
+            {program?.outcome ? ` (${program.outcome})` : ''}. It can only be viewed.{' '}
+            <button className="text-link" onClick={() => setViewNo(null)}>
+              Back to the current program
+            </button>
+          </span>
+        </div>
+      )}
+
+      {resident.redFlag && isCurrent && (
         <div className="notice danger" role="status">
           <Flag size={16} aria-hidden />
           <span>
@@ -93,77 +178,201 @@ export default function ResidentDetail() {
         {tabs
           .filter((t) => t.show)
           .map((t) => (
-            <button key={t.key} className={tab === t.key ? 'tab active' : 'tab'} onClick={() => setTab(t.key)}>
+            <button key={t.key} className={tab === t.key ? 'tab active' : 'tab'} aria-current={tab === t.key ? 'page' : undefined} onClick={() => go(t.key)}>
               {t.label}
             </button>
           ))}
       </div>
 
       {tab === 'overview' && (
-        <div className="card info-grid">
-          <Info label="Status" value={resident.status} />
-          <Info label="Admission date" value={formatDate(resident.admissionDate)} />
-          <Info
-            label="Day in program"
-            value={resident.status === 'active' ? String(daysBetween(resident.admissionDate, today()) + 1) : '-'}
-          />
-          <Info label="Room" value={resident.room || '-'} />
-          <Info label="Caseholder" value={caseholder} />
-          <Info label="Birth date" value={formatDate(resident.birthDate)} />
-          <Info label="Sex" value={resident.sex} />
-          <Info
-            label="Milestones done"
-            value={`${resident.milestones.filter((m) => m.done).length} / ${resident.milestones.length}`}
-          />
-        </div>
+        <>
+          {isCurrent && canEditResident(role) && progress.doneCount < progress.total && (
+            <AdmissionBanner
+              residentId={stored.id}
+              done={progress.doneCount}
+              total={progress.total}
+              missing={[!progress.contacts && 'contact person', !progress.requirements && 'requirements', !progress.intake && 'intake interview'].filter((x): x is string => !!x)}
+            />
+          )}
+
+          <ContactPersons resident={stored} canEdit={canEditResident(role)} />
+
+          <div className="card info-grid">
+            <Info label="Status" value={resident.status} />
+            <Info label="Admission date" value={formatDate(resident.admissionDate)} />
+            <Info
+              label="Day in program"
+              value={resident.status === 'active' ? String(daysBetween(resident.admissionDate, today()) + 1) : '-'}
+            />
+            <Info label="Program" value={`${ordinal(shownNo)} program`} />
+            <Info label="Dorm and bed" value={placeText(resident) || 'No bed yet'} />
+            <Info label="Caseholder" value={caseholder} />
+            <Info label="Birth date" value={formatDate(resident.birthDate)} />
+            {stored.guardianConsent && <Info label="Guardian consent" value={stored.guardianConsent.name} />}
+            {stored.ageException && <Info label="Age exception" value={`Approved by ${stored.ageException.approvedBy}`} />}
+            <Info label="Sex" value={resident.sex} />
+            <Info
+              label="Program steps done"
+              value={`${resident.milestones.filter((m) => m.done).length} / ${resident.milestones.length}`}
+            />
+          </div>
+
+          {canViewSection(role, 'medical') && <LatestMedical residentId={stored.id} programNo={shownNo} program={program} />}
+        </>
       )}
 
-      {tab === 'timeline' && <Timeline resident={resident} canEdit={canEdit} />}
-
-      {tab === 'admin' && (
-        <SectionForm
-          resident={resident}
-          section="admin"
-          fields={[
-            { key: 'guardian', label: 'Guardian / family contact person' },
-            { key: 'contact', label: 'Contact number' },
-            { key: 'legal', label: 'Legal issues', multiline: true },
+      {tab === 'admin' && canBill(role) && (
+        <SubTabs
+          label="Admin"
+          value={adminView}
+          onChange={(v) => go('admin', v)}
+          items={[
+            ['requirements', 'Requirements'],
+            ['billing', 'Billing'],
           ]}
         />
       )}
+      {tab === 'admin' && adminView === 'billing' && <BillingPanel resident={stored} />}
+      {tab === 'admin' && adminView === 'requirements' && (
+        <>
+          <RequirementsChecklist
+            resident={stored}
+            program={program}
+            programNo={shownNo}
+            canEdit={isCurrent && canEditSection(role, 'admin')}
+          />
+          <PrivateForm
+            resident={stored}
+            kind="legalDetails"
+            programNo={shownNo}
+            editable={isCurrent && canEditSection(role, 'admin')}
+            note={sectionNote(isCurrent, canEditSection(role, 'admin'))}
+            legacy={resident.admin}
+            fields={[{ key: 'legal', label: 'Legal issues', multiline: true }]}
+          />
+        </>
+      )}
+
       {tab === 'medical' && (
-        <SectionForm
-          resident={resident}
-          section="medical"
-          fields={[
-            { key: 'illnesses', label: 'Illnesses / conditions', multiline: true },
-            { key: 'medicines', label: 'Medicines', multiline: true },
-            { key: 'labs', label: 'Lab tests & drug test results', multiline: true },
+        <SubTabs
+          label="Medical"
+          value={medView}
+          onChange={(v) => go('medical', v)}
+          items={[
+            ['intake', 'Intake'],
+            ['vitals', 'Vital signs'],
+            ['medication', 'Medication'],
+            ['notes', "Nurse's notes"],
+            ['records', 'Records'],
           ]}
         />
       )}
-      {tab === 'program' && (
-        <SectionForm
-          resident={resident}
-          section="program"
-          fields={[
-            { key: 'behavior', label: 'Behavior notes', multiline: true },
-            { key: 'incidents', label: 'Incidents', multiline: true },
-            {
-              key: 'dayPass',
-              label: 'Day pass / day off',
-              options: [
-                ['none', 'None'],
-                ['approved', 'Approved'],
-                ['on_pass', 'Currently on pass'],
-              ],
-            },
-          ]}
+      {tab === 'medical' && medView === 'vitals' && (
+        <VitalSigns key={shownNo} resident={stored} programNo={shownNo} canEdit={isCurrent && canEditCharts(role)} />
+      )}
+      {tab === 'medical' && medView === 'medication' && (
+        <MedicationSheet key={shownNo} resident={stored} programNo={shownNo} canEdit={isCurrent && canEditCharts(role)} />
+      )}
+      {tab === 'medical' && medView === 'notes' && <NurseNotes resident={stored} programNo={shownNo} canEdit={isCurrent && canEditCharts(role)} />}
+      {tab === 'medical' && medView === 'records' && (
+        <RecordsPanel
+          resident={stored}
+          area="medical"
+          programNo={shownNo}
+          canEdit={canEditSection(role, 'medical') && role !== 'caseholder'}
+          readOnly={!isCurrent}
         />
+      )}
+      {tab === 'medical' && medView === 'intake' && (
+        <>
+          <IntakeCard
+            resident={stored}
+            program={program}
+            programNo={shownNo}
+            canEdit={canEditSection(role, 'medical')}
+            canView={canViewSection(role, 'medical')}
+          />
+          <PrivateForm
+            resident={stored}
+            kind="medicalDetails"
+            programNo={shownNo}
+            editable={isCurrent && canEditSection(role, 'medical')}
+            note={sectionNote(isCurrent, canEditSection(role, 'medical'))}
+            legacy={resident.medical}
+            fields={[
+              { key: 'illnesses', label: 'Illnesses / conditions', multiline: true },
+              { key: 'medicines', label: 'Medicines', multiline: true },
+              { key: 'labs', label: 'Lab tests & drug test results', multiline: true },
+            ]}
+          />
+        </>
       )}
 
-      {editing && <ResidentForm existing={resident} staff={staff} onClose={() => setEditing(false)} />}
+      {tab === 'program' && (
+        <>
+          <Timeline resident={resident} canEdit={canEdit} />
+          <RecordsPanel
+            resident={stored}
+            area="program"
+            programNo={shownNo}
+            canEdit={role === 'admin' || role === 'caseholder'}
+            readOnly={!isCurrent}
+          />
+          <SectionForm
+            resident={resident}
+            section="program"
+            readOnly={!isCurrent}
+            fields={[
+              { key: 'behavior', label: 'Behavior notes', multiline: true },
+              { key: 'incidents', label: 'Incidents', multiline: true },
+              {
+                key: 'dayPass',
+                label: 'Day pass / day off',
+                options: [
+                  ['none', 'None'],
+                  ['approved', 'Approved'],
+                  ['on_pass', 'Currently on pass'],
+                ],
+              },
+            ]}
+          />
+        </>
+      )}
+
+      {tab === 'belongings' && <Belongings resident={stored} programNo={shownNo} canEdit={isCurrent && canEditBelongings(role)} />}
+
+      {editing && <ResidentForm existing={stored} staff={staff} onClose={() => setEditing(false)} />}
     </>
+  );
+}
+
+function SubTabs({ label, value, items, onChange }: { label: string; value: string; items: [string, string][]; onChange: (v: string) => void }) {
+  return (
+    <div className="view-toggle subtabs" role="group" aria-label={label}>
+      {items.map(([k, text]) => (
+        <button key={k} className={value === k ? 'on' : undefined} aria-pressed={value === k} onClick={() => onChange(k)}>
+          {text}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function AdmissionBanner({ residentId, done, total, missing }: { residentId: string; done: number; total: number; missing: string[] }) {
+  const navigate = useNavigate();
+  return (
+    <div className="notice warn admission-banner" role="status">
+      <ClipboardCheck size={18} aria-hidden />
+      <span>
+        <strong>
+          Admission: {done} of {total} steps done.
+        </strong>{' '}
+        Still to finish: {missing.join(', ')}.
+      </span>
+      <button className="btn small primary" onClick={() => navigate(`/residents/${residentId}/admission`)}>
+        Continue admission
+      </button>
+    </div>
   );
 }
 
@@ -176,207 +385,3 @@ function Info({ label, value }: { label: string; value: string }) {
   );
 }
 
-/* ---------- Timeline (feature 3) ---------- */
-function Timeline({ resident, canEdit }: { resident: Resident; canEdit: boolean }) {
-  const { profile } = useAuth();
-  const [title, setTitle] = useState('');
-  const [due, setDue] = useState(today());
-  const now = today();
-
-  async function save(milestones: Milestone[], action: string, target: string) {
-    if (!profile) return;
-    await updateDoc(doc(db, 'residents', resident.id), { milestones });
-    await logActivity(profile, action, `${resident.fullName}: ${target}`);
-  }
-
-  const toggle = (m: Milestone) =>
-    save(
-      resident.milestones.map((x) => {
-        if (x.id !== m.id) return x;
-        // Firestore does not accept `undefined`, so drop doneAt instead of blanking it
-        const { doneAt: _old, ...rest } = x;
-        return m.done ? { ...rest, done: false } : { ...rest, done: true, doneAt: now };
-      }),
-      m.done ? 'Re-opened milestone' : 'Completed milestone',
-      m.title,
-    );
-
-  const changeDate = (m: Milestone, dueDate: string) =>
-    save(resident.milestones.map((x) => (x.id === m.id ? { ...x, dueDate } : x)), 'Changed milestone date', m.title);
-
-  const remove = (m: Milestone) =>
-    save(resident.milestones.filter((x) => x.id !== m.id), 'Removed milestone', m.title);
-
-  async function add() {
-    if (!title.trim()) return;
-    const m: Milestone = { id: `c${Date.now()}`, title: title.trim(), dueDate: due, done: false, custom: true };
-    await save([...resident.milestones, m], 'Added milestone', m.title);
-    setTitle('');
-  }
-
-  const sorted = [...resident.milestones].sort((a, b) => a.dueDate.localeCompare(b.dueDate));
-  const doneCount = sorted.filter((m) => m.done).length;
-  const pct = sorted.length ? Math.round((doneCount / sorted.length) * 100) : 0;
-
-  return (
-    <div className="card">
-      <div className="progress-row">
-        <strong>
-          {doneCount} of {sorted.length} milestones done
-        </strong>
-        <span>{pct}%</span>
-      </div>
-      <div className="bar">
-        <div style={{ width: `${pct}%` }} />
-      </div>
-      <p className="muted small-text">
-        Dates were generated from the admission date using a placeholder template. {canEdit && 'You can change any date.'}
-      </p>
-
-      <ul className="timeline">
-        {sorted.map((m) => {
-          const diff = daysBetween(now, m.dueDate);
-          const state = m.done ? 'done' : diff < 0 ? 'overdue' : diff <= 7 ? 'soon' : 'later';
-          const label = m.done
-            ? `Done ${formatDate(m.doneAt)}`
-            : diff < 0
-              ? `${-diff} day${diff === -1 ? '' : 's'} overdue`
-              : diff === 0
-                ? 'Due today'
-                : `Due in ${diff} day${diff === 1 ? '' : 's'}`;
-          return (
-            <li key={m.id} className={`tl ${state}`}>
-              <input
-                type="checkbox"
-                checked={m.done}
-                disabled={!canEdit}
-                onChange={() => toggle(m)}
-                aria-label={`Mark "${m.title}" ${m.done ? 'not done' : 'done'}`}
-              />
-              <div className="tl-main">
-                <strong>{m.title}</strong>
-                <span className={`tag ${state === 'done' ? 'success' : state === 'overdue' ? 'danger' : state === 'soon' ? 'warning' : 'neutral'}`}>
-                  {state === 'done' && <CheckCircle2 size={12} aria-hidden />}
-                  {state === 'overdue' && <AlertTriangle size={12} aria-hidden />}
-                  {(state === 'soon' || state === 'later') && <Clock size={12} aria-hidden />}
-                  {label}
-                </span>
-              </div>
-              {canEdit ? (
-                <input
-                  type="date"
-                  className="tl-date"
-                  aria-label={`Due date for ${m.title}`}
-                  value={m.dueDate}
-                  onChange={(e) => changeDate(m, e.target.value)}
-                />
-              ) : (
-                <span className="muted">{formatDate(m.dueDate)}</span>
-              )}
-              {canEdit && m.custom && (
-                <button className="icon-btn" onClick={() => remove(m)} aria-label={`Remove ${m.title}`}>
-                  <X size={16} aria-hidden />
-                </button>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-
-      {canEdit && (
-        <div className="add-row">
-          <input placeholder="Add a custom milestone…" value={title} onChange={(e) => setTitle(e.target.value)} />
-          <input type="date" value={due} onChange={(e) => setDue(e.target.value)} />
-          <button className="btn" onClick={add}>
-            Add
-          </button>
-        </div>
-      )}
-    </div>
-  );
-}
-
-/* ---------- Admin / Medical / Program sections ---------- */
-interface FieldDef {
-  key: string;
-  label: string;
-  multiline?: boolean;
-  options?: [string, string][];
-}
-
-function SectionForm({ resident, section, fields }: { resident: Resident; section: Section; fields: FieldDef[] }) {
-  const { profile } = useAuth();
-  const initial = resident[section] as unknown as Record<string, string>;
-  const [values, setValues] = useState<Record<string, string>>({ ...initial });
-  const [saved, setSaved] = useState(false);
-  const [error, setError] = useState('');
-
-  useEffect(() => {
-    setValues({ ...(resident[section] as unknown as Record<string, string>) });
-  }, [resident, section]);
-
-  if (!profile) return null;
-  const editable = canEditSection(profile.role, section);
-
-  async function save() {
-    if (!profile) return;
-    setError('');
-    try {
-      await updateDoc(doc(db, 'residents', resident.id), { [section]: values });
-      await logActivity(profile, `Updated ${section} record`, resident.fullName);
-      setSaved(true);
-      setTimeout(() => setSaved(false), 2000);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save.');
-    }
-  }
-
-  return (
-    <div className="card form-stack">
-      {!editable && <p className="muted small-text">You can view this section but not edit it.</p>}
-      {fields.map((f) => (
-        <Field key={f.key} label={f.label}>
-          {f.options ? (
-            <select
-              value={values[f.key] ?? ''}
-              disabled={!editable}
-              onChange={(e) => setValues({ ...values, [f.key]: e.target.value })}
-            >
-              {f.options.map(([v, l]) => (
-                <option key={v} value={v}>
-                  {l}
-                </option>
-              ))}
-            </select>
-          ) : f.multiline ? (
-            <textarea
-              rows={4}
-              value={values[f.key] ?? ''}
-              disabled={!editable}
-              onChange={(e) => setValues({ ...values, [f.key]: e.target.value })}
-            />
-          ) : (
-            <input
-              value={values[f.key] ?? ''}
-              disabled={!editable}
-              onChange={(e) => setValues({ ...values, [f.key]: e.target.value })}
-            />
-          )}
-        </Field>
-      ))}
-      {error && <div className="error">{error}</div>}
-      {editable && (
-        <div className="form-actions">
-          {saved && (
-            <span className="ok" role="status">
-              <Check size={16} aria-hidden /> Saved
-            </span>
-          )}
-          <button className="btn primary" onClick={save}>
-            Save {section}
-          </button>
-        </div>
-      )}
-    </div>
-  );
-}
