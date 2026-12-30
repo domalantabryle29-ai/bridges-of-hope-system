@@ -6,7 +6,6 @@ import { placeText } from '../lib/dorms';
 import { useAuth } from '../auth/AuthContext';
 import { useCollection } from '../lib/useCollection';
 import { canCreateResident } from '../lib/permissions';
-import { usingEmulator } from '../firebase';
 import { seedDemoRecords, seedResidents } from '../lib/seed';
 import { logActivity } from '../lib/activity';
 import { daysBetween, formatDate, today } from '../lib/dates';
@@ -64,7 +63,7 @@ export default function Residents() {
     setSeeding(false);
   }
 
-  // Emulator only: vital signs, medicines, bills, belongings, stock and events for the sample residents.
+  // Vital signs, medicines, bills, belongings, stock and events for the sample residents.
   async function loadDemo() {
     if (!profile) return;
     setSeeding(true);
@@ -72,7 +71,7 @@ export default function Residents() {
     try {
       const n = await seedDemoRecords(profile, residents);
       await logActivity(profile, 'Filled demo records', `${n} sample residents`);
-      setSeedNote(`Demo records are ready for ${n} sample residents. The residents you added yourself were not changed.`);
+      setSeedNote(`Demo records are ready for ${n} sample residents. Nothing that was already saved was changed.`);
     } catch (err) {
       setSeedNote(err instanceof Error ? err.message : 'Could not load the demo records.');
     }
@@ -92,7 +91,7 @@ export default function Residents() {
                   {seeding ? 'Loading…' : 'Load sample data'}
                 </button>
               )}
-              {profile.role === 'admin' && usingEmulator && residents.some((r) => r.fullName.endsWith('(sample)')) && (
+              {profile.role === 'admin' && residents.some((r) => r.fullName.endsWith('(sample)')) && (
                 <button className="btn" onClick={loadDemo} disabled={seeding}>
                   {seeding ? 'Loading…' : 'Fill demo records'}
                 </button>

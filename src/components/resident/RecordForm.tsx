@@ -4,11 +4,12 @@ import { doc, setDoc } from 'firebase/firestore';
 import { db } from '../../firebase';
 import { useAuth } from '../../auth/AuthContext';
 import { Field, Modal } from '../ui';
+import UploadOff from '../UploadOff';
 import { logActivity } from '../../lib/activity';
 import { today } from '../../lib/dates';
 import { AREA_INFO } from '../../lib/recordTypes';
 import { recordsCollection } from '../../lib/records';
-import { STORAGE_NOTICE, deleteUploaded, formatSize, storageEnabled, uploadFile } from '../../lib/storage';
+import { deleteUploaded, formatSize, storageEnabled, uploadFile } from '../../lib/storage';
 import type { RecordArea, RecordEntry, RecordType, Resident, UploadedFile } from '../../types';
 
 interface Props {
@@ -33,6 +34,7 @@ export default function RecordForm({ resident, area, programNo, types, existing,
   const [files, setFiles] = useState<UploadedFile[]>(existing?.files ?? []);
   const [newFiles, setNewFiles] = useState<File[]>([]);
   const [removed, setRemoved] = useState<string[]>([]);
+  const [uploadOff, setUploadOff] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -99,7 +101,6 @@ export default function RecordForm({ resident, area, programNo, types, existing,
 
         <div>
           <strong>Files</strong>
-          {!storageEnabled && <p className="notice info small-text">{STORAGE_NOTICE}</p>}
           <ul className="file-list">
             {files.map((f) => (
               <li key={f.path}>
@@ -130,7 +131,7 @@ export default function RecordForm({ resident, area, programNo, types, existing,
               </li>
             ))}
           </ul>
-          <button type="button" className="btn small" disabled={!storageEnabled} onClick={() => fileRef.current?.click()}>
+          <button type="button" className="btn small" onClick={() => (storageEnabled ? fileRef.current?.click() : setUploadOff(true))}>
             <Upload size={14} aria-hidden /> Add file or photo
           </button>
           <input
@@ -146,6 +147,7 @@ export default function RecordForm({ resident, area, programNo, types, existing,
           />
         </div>
 
+        {uploadOff && <UploadOff>You can still save this record without a file.</UploadOff>}
         {error && <div className="error">{error}</div>}
         <div className="form-actions">
           <button type="button" className="btn" onClick={onClose}>

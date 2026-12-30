@@ -1,4 +1,4 @@
-import { collection, doc, writeBatch, type DocumentData, type DocumentReference, type WriteBatch } from 'firebase/firestore';
+import { collection, doc, getDoc, writeBatch, type DocumentData, type DocumentReference } from 'firebase/firestore';
 import { db } from '../firebase';
 import type { Bill, MedRow, Resident, StaffUser, StockItem, Track, VitalDay } from '../types';
 import { DEFAULT_RATES, account, billTotal, nextBill } from './billing';
@@ -56,16 +56,18 @@ export async function seedResidents(user: StaffUser): Promise<void> {
   }
 }
 
-/** Same calls as a Firestore batch, but saved 20 writes at a time. */
-function smallBatches() {
-  const jobs: ((b: WriteBatch) => void)[] = [];
+/** Collects writes, then saves them 20 at a time. `set` skips anything that already exists, so nobody's work is replaced. */
+function addMissing() {
+  const jobs: { ref: DocumentReference; data: DocumentData; update?: boolean }[] = [];
   return {
-    set: (ref: DocumentReference, data: DocumentData) => void jobs.push((b) => b.set(ref, data)),
-    update: (ref: DocumentReference, data: DocumentData) => void jobs.push((b) => b.update(ref, data)),
+    set: (ref: DocumentReference, data: DocumentData) => void jobs.push({ ref, data }),
+    update: (ref: DocumentReference, data: DocumentData) => void jobs.push({ ref, data, update: true }),
     commit: async () => {
-      for (let i = 0; i < jobs.length; i += 20) {
+      const found = await Promise.all(jobs.map(async (j) => !j.update && (await getDoc(j.ref)).exists()));
+      const todo = jobs.filter((_, i) => !found[i]);
+      for (let i = 0; i < todo.length; i += 20) {
         const b = writeBatch(db);
-        jobs.slice(i, i + 20).forEach((f) => f(b));
+        todo.slice(i, i + 20).forEach((j) => (j.update ? b.update(j.ref, j.data) : b.set(j.ref, j.data)));
         await b.commit();
       }
     },
@@ -85,8 +87,8 @@ const STOCK: [string, string, string, string, number, number][] = [
 ];
 
 /**
- * Demo records for features 3 to 8, for the "(sample)" residents only. Every document has a fixed id,
- * so clicking the button twice rewrites the same demo data instead of doubling it.
+ * Demo records for features 3 to 8, for the "(sample)" residents only. Every document has a fixed id
+ * and existing ones are skipped, so clicking the button again only adds what is missing.
  */
 export async function seedDemoRecords(user: StaffUser, all: Resident[]): Promise<number> {
   const people = all.filter((r) => r.status === 'active' && r.fullName.endsWith('(sample)'));
@@ -94,15 +96,21 @@ export async function seedDemoRecords(user: StaffUser, all: Resident[]): Promise
   const at = new Date().toISOString();
   const d = DEFAULT_DORMS.list;
 
+  const taken = new Set(all.filter((r) => r.status === 'active' && r.bedId).map((r) => `${r.dormId}/${r.bedId}`));
+
   for (const [n, r] of people.entries()) {
     const no = currentProgramNo(r);
-    const batch = smallBatches();
+    const batch = addMissing();
     const own = (name: string, id: string) => doc(db, 'residents', r.id, name, id);
 
     // A bed, for samples loaded before dorms existed
     if (!r.bedId) {
       const dorm = d.find((x) => x.id === (r.sex === 'Female' ? 'dorm1' : 'dorm3'))!;
-      batch.update(doc(db, 'residents', r.id), placeFields(dorm, dorm.beds[n % dorm.beds.length]));
+      const bed = dorm.beds.find((b) => !taken.has(`${dorm.id}/${b.id}`));
+      if (bed) {
+        taken.add(`${dorm.id}/${bed.id}`);
+        batch.update(doc(db, 'residents', r.id), placeFields(dorm, bed));
+      }
     }
 
     // Ten days of vital signs. One resident has a fever and high blood pressure today.
@@ -177,7 +185,7 @@ export async function seedDemoRecords(user: StaffUser, all: Resident[]): Promise
 
     // Bills up to the current month, with one resident late and one partly paid
     const bills: Bill[] = [];
-    const money = writeBatch(db);
+    const money = addMissing();
     for (let i = 0; i < 12; i++) {
       const b = nextBill(r, bills, DEFAULT_RATES, user.name);
       if (b.periodStart > now) break;
@@ -197,7 +205,7 @@ export async function seedDemoRecords(user: StaffUser, all: Resident[]): Promise
     await money.commit();
   }
 
-  const batch = writeBatch(db);
+  const batch = addMissing();
   STOCK.forEach(([key, name, category, unit, qty, min]) => {
     batch.set(doc(db, 'stockItems', `demo-${key}`), { name, category, unit, qty, min, note: '', lastIn: { qty: qty || 5, date: addDays(now, -7) }, lastOut: null, hidden: false });
   });

@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Check, ExternalLink, FileUp, Info, Paperclip, Trash2 } from 'lucide-react';
+import { Check, ExternalLink, FileUp, Paperclip, Trash2 } from 'lucide-react';
 import { useAuth } from '../../auth/AuthContext';
 import { logActivity } from '../../lib/activity';
 import { receivedCount } from '../../lib/admission';
@@ -13,8 +13,9 @@ import {
   itemId,
   type ItemKind,
 } from '../../lib/requirements';
-import { STORAGE_NOTICE, deleteUploaded, formatSize, openUploaded, storageEnabled, uploadFile } from '../../lib/storage';
+import { deleteUploaded, formatSize, openUploaded, storageEnabled, uploadFile } from '../../lib/storage';
 import { formatDate } from '../../lib/dates';
+import UploadOff from '../UploadOff';
 import type { ProgramRecord, RequirementEntry, Resident } from '../../types';
 
 interface Props {
@@ -175,12 +176,6 @@ export default function RequirementsChecklist({ resident, program, programNo, ca
         <div style={{ width: `${pct}%` }} />
       </div>
 
-      {canEdit && !storageEnabled && (
-        <div className="notice info" role="note">
-          <Info size={16} aria-hidden />
-          <span>{STORAGE_NOTICE}</span>
-        </div>
-      )}
       {error && <div className="error">{error}</div>}
 
       {set.people.map((person) => (
@@ -251,7 +246,6 @@ export default function RequirementsChecklist({ resident, program, programNo, ca
 
                   {canEdit && (
                     <UploadButton
-                      disabled={!storageEnabled}
                       busy={busyItem === id}
                       label={`Upload file for ${label}`}
                       onFiles={(files) => upload(id, label, files)}
@@ -268,25 +262,23 @@ export default function RequirementsChecklist({ resident, program, programNo, ca
 }
 
 function UploadButton({
-  disabled,
   busy,
   label,
   onFiles,
 }: {
-  disabled: boolean;
   busy: boolean;
   label: string;
   onFiles: (files: FileList | null) => void;
 }) {
   const ref = useRef<HTMLInputElement>(null);
+  const [off, setOff] = useState(false);
   return (
     <div className="upload-row">
       <button
         type="button"
         className="btn small"
-        disabled={disabled || busy}
-        onClick={() => ref.current?.click()}
-        title={disabled ? STORAGE_NOTICE : undefined}
+        disabled={busy}
+        onClick={() => (storageEnabled ? ref.current?.click() : setOff(true))}
         aria-label={label}
       >
         <FileUp size={14} aria-hidden /> {busy ? 'Uploading…' : 'Upload file'}
@@ -302,6 +294,7 @@ function UploadButton({
           e.target.value = '';
         }}
       />
+      {off && <UploadOff>You can still tick this document as received.</UploadOff>}
     </div>
   );
 }

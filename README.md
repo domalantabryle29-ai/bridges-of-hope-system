@@ -100,7 +100,7 @@ Then in Firebase console > Authentication > Settings > **Authorized domains**, a
 - **Calendar:** events, due program steps and unpaid bills. **Alerts** start 5 days before a date; an administrator can change that on the Alerts page.
 - **Activity log:** changes, sign-ins, and who opened which resident (once every 30 minutes per person and resident). **Staff & access** shows who can open what.
 - **Printouts:** intake form, vital signs, medication sheet, nurse's notes, billing record, belongings, dorm list, facility stock, calendar.
-- **Demo data (emulator only):** Residents > **Fill demo records** adds data for the "(sample)" residents. Clicking it again resets that demo data.
+- **Demo data (administrators):** Residents > **Fill demo records** adds data for the "(sample)" residents. Clicking it again only adds what is missing.
 
 ### Settings stored in Firestore (`settings/...`)
 `recordTypes`, `vitalLimits`, `dorms`, `billing`, `reminders`. Until an administrator saves one, the defaults in `src/lib` are used.

@@ -2237,3 +2237,4 @@ tr.voided .num { text-decoration: line-through; }
 }
 .print-page table { min-width: 0; }
 @media (max-width: 640px) { .print-page .pr-grid, .print-page .pr-cal { min-width: 900px; } }
+.upload-off { margin: 0; }

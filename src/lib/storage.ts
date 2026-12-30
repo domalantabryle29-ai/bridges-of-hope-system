@@ -4,8 +4,7 @@ import type { UploadedFile } from '../types';
 
 export { storageEnabled };
 
-export const STORAGE_NOTICE =
-  'File uploads are available in the local version (emulator). This online copy has no file-storage plan, so you can tick items as received but not upload files.';
+export const STORAGE_NOTICE = "File upload is not turned on yet. It needs Firebase's paid Blaze plan.";
 
 const MAX_BYTES = 25 * 1024 * 1024;
 
